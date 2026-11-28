@@ -6,13 +6,13 @@ import icon from './sce_sys/icon0.png';
 import {useInterfaceSounds} from './sounds.js';
 import {config, queue, ui, useStore, toast} from './src/store.js';
 import {Background, Speed, Hints, Ring, Bar, Pill, Button, Cover, Toast, hue, hsl, Flag, releaseInfo} from './src/ui.jsx';
-import {ItemSheet, FolderSheet, ConnectSheet, ServicesSheet, ServiceBadge, ConfirmSheet, Sheet, LangSheet, PasswordsSheet, NotesSheet} from './src/sheets.jsx';
+import {ItemSheet, FolderSheet, ConnectSheet, ServicesSheet, ServiceBadge, ConfirmSheet, Sheet, LangSheet, PasswordsSheet, NotesSheet, FILE_MODES, fileMode, nextFileMode, modeFields} from './src/sheets.jsx';
 import {PROVIDERS, provider, linkedProviders, listAll as listClouds, jobOf, itemKey} from './src/debrid/index.js';
 import {QR} from './src/qr.jsx';
 import {Files, Storage} from './src/manage.jsx';
 import {startPhone, phoneInfo} from './src/phone.js';
 import {drives} from './src/drives.js';
-import {startEngine, jobAction, taskAction, clearFinished, fmt, fmtSpeed, fmtEta, applyRateLimit, friendlyError, enqueueTorbox} from './src/engine.js';
+import {startEngine, jobAction, taskAction, clearFinished, fmt, fmtSpeed, fmtEta, applyRateLimit, friendlyError, enqueueTorbox, defaultOpts, installStatus} from './src/engine.js';
 import {BackgroundMusic, MUSIC_CREDIT} from './src/music.jsx';
 import {startLightBar, resetLightBar, testLightBar} from './src/lightbar.js';
 import {APP_VERSION, REPO_URL, checkUpdate, installUpdate, updateRunning, installDir, fetchNotes} from './src/update.js';
@@ -91,13 +91,16 @@ function Hero({onOpenCloud, onConnectPhone, onConnect, spot, onOpenItem}) {
     const name = isJob ? job.name : task.name;
     const eta = isJob && speed > 0 && job.size ? (job.size - job.written) / speed : 0;
     // Etapas: a atual em destaque; as anteriores marcadas como feitas.
-    const steps = isJob && job.extract ? ['Baixar', 'Extrair', 'Pronto'] : isJob ? ['Baixar', 'Pronto'] :
-      task.type === 'extract' ? ['Baixar', 'Extrair', 'Pronto'] : [task.type === 'move' ? 'Mover' : 'Copiar', 'Pronto'];
-    const step = isJob ? 0 : task.type === 'extract' ? 1 : 0;
+    const inst = !isJob && task.type === 'install';
+    const steps = isJob ? ['Baixar'].concat(job.extract ? ['Extrair'] : [], job.install ? ['Instalar'] : [], ['Pronto']) :
+      task.type === 'extract' ? ['Baixar', 'Extrair'].concat(task.install ? ['Instalar'] : [], ['Pronto']) :
+      inst ? (task.auto ? ['Baixar', 'Extrair', 'Instalar', 'Pronto'] : ['Instalar', 'Pronto']) : [task.type === 'move' ? 'Mover' : 'Copiar', 'Pronto'];
+    const step = isJob ? 0 : task.type === 'extract' ? 1 : inst ? steps.indexOf('Instalar') : 0;
+    const color = isJob ? '#ffc857' : inst ? '#57d9a3' : '#63b3ed';
     const pct = Math.floor(value * 100);
     return (
       <View className="flex-row gap-10 items-center rounded-3xl bg-glass border-2 border-line px-10 py-5">
-        <Ring size={210} value={value} color={isJob ? '#ffc857' : '#63b3ed'} thick={16}>
+        <Ring size={210} value={value} color={color} thick={16}>
           {/* Número grande e "%" menor ao lado: cabe folgado mesmo em 100. */}
           <View className="flex-row items-end">
             <Text className="font-heavy text-cloud" style={{fontSize: pct >= 100 ? 50 : 58, lineHeight: 64}}>{String(pct)}</Text>
@@ -106,17 +109,18 @@ function Hero({onOpenCloud, onConnectPhone, onConnect, spot, onOpenItem}) {
         </Ring>
         <View className="flex-1 gap-3">
           <Text className="font-semi text-body text-mist">{isJob ? (waiting ? t('Baixando agora · mais {n} na fila', {n: waiting}) : t('Baixando agora')) :
-            t(task.type === 'extract' ? 'Extraindo agora' : 'Copiando agora')}</Text>
+            t(task.type === 'extract' ? 'Extraindo agora' : inst ? 'Instalando agora' : 'Copiando agora')}</Text>
           <Text className="font-heavy text-h1 text-cloud" numberOfLines={2}>{name}</Text>
           <View className="flex-row flex-wrap gap-x-6 gap-y-1">
             {isJob ? <Text className="font-heavy text-lead text-sun">{fmtSpeed(speed)}</Text> : null}
             {eta ? <Text className="font-semi text-lead text-cloud">{t('falta {a}', {a: fmtEta(eta)})}</Text> : null}
+            {inst && installStatus(task.status) ? <Text className="font-heavy text-lead text-ok">{t(installStatus(task.status))}</Text> : null}
             <Text className="font-semi text-lead text-mist">{isJob ? t('{a} de {b}', {a: fmt(job.written), b: fmt(job.size)}) : (task.total ? t('{a} de {b}', {a: fmt(task.written), b: fmt(task.total)}) : task.written ? t('{a} extraídos', {a: fmt(task.written)}) : t('Lendo o arquivo…'))}</Text>
           </View>
-          <Steps steps={steps} current={step} color={isJob ? '#ffc857' : '#63b3ed'} />
+          <Steps steps={steps} current={step} color={color} />
           <View className="flex-row gap-3 mt-2">
             {isJob ? <Button focusKey="hero-main" small label={t('Pausar')} onPress={() => jobAction(job.id, 'pause')} /> :
-              <Button focusKey="hero-main" small label={t('Cancelar')} onPress={() => taskAction(task.id, 'cancel')} />}
+              <Button focusKey="hero-main" small label={t(inst ? 'Parar de acompanhar' : 'Cancelar')} onPress={() => taskAction(task.id, 'cancel')} />}
           </View>
         </View>
       </View>
@@ -129,7 +133,7 @@ function Hero({onOpenCloud, onConnectPhone, onConnect, spot, onOpenItem}) {
     const start = () => {
       if (spot.needsFiles || !(spot.files || []).length) { onOpenItem(spot); return; }   // RD/AD: a lista de arquivos vem ao abrir
       const c = config.get();
-      const n = enqueueTorbox(spot, spot.files, c.defaultDest, {extract: c.autoExtract, deleteArchive: c.deleteArchive, flatten: c.flatten});
+      const n = enqueueTorbox(spot, spot.files, c.defaultDest, defaultOpts(c));
       toast(n ? tn(n, '{n} arquivo na fila', '{n} arquivos na fila') : t('Esses arquivos já estão na fila'), n ? 'ok' : 'info');
     };
     return (
@@ -405,7 +409,7 @@ function Cloud({openItem, openConnect}) {
 /* ---------- Downloads ---------- */
 const STATE = {queued: ['Na fila', 'muted'], downloading: ['Baixando', 'warn'], paused: ['Pausado', 'muted'], done: ['Concluído', 'ok'], error: ['Erro', 'bad']};
 const TSTATE = {queued: ['Na fila', 'muted'], running: ['Em andamento', 'run'], done: ['Concluído', 'ok'], error: ['Erro', 'bad'], canceled: ['Cancelado', 'muted']};
-const TTYPE = {extract: 'Extrair', copy: 'Copiar', move: 'Mover'};
+const TTYPE = {extract: 'Extrair', copy: 'Copiar', move: 'Mover', install: 'Instalar'};
 function JobRow({j, speed}) {
   const v = j.size ? j.written / j.size : j.state === 'done' ? 1 : 0;
   const [label, tone] = STATE[j.state];
@@ -439,10 +443,10 @@ function TaskRow({t: tk}) {
         {tk.auto ? <Pill text={t('automático')} /> : null}
         <Pill text={label} tone={tone} />
       </View>
-      <Bar value={v} color={tk.state === 'error' ? 'bad' : 'sky'} />
+      <Bar value={v} color={tk.state === 'error' ? 'bad' : tk.type === 'install' ? 'ok' : 'sky'} />
       <View className="flex-row items-center gap-4">
-        <View className="flex-1"><Text className="font-semi text-cap text-mist" numberOfLines={1}>{t((tk.error && friendlyError(tk.error)) || tk.result || tk.dest)}</Text></View>
-        {tk.state === 'running' || tk.state === 'queued' ? <Button small label={t('Cancelar')} onPress={() => taskAction(tk.id, 'cancel')} /> : null}
+        <View className="flex-1"><Text className="font-semi text-cap text-mist" numberOfLines={1}>{t((tk.error && friendlyError(tk.error)) || (tk.type === 'install' && tk.state === 'running' && installStatus(tk.status)) || tk.result || tk.dest)}</Text></View>
+        {tk.state === 'running' || tk.state === 'queued' ? <Button small label={t(tk.type === 'install' && tk.state === 'running' ? 'Parar de acompanhar' : 'Cancelar')} onPress={() => taskAction(tk.id, 'cancel')} /> : null}
         {tk.state === 'error' ? <Button small label={t('Tentar de novo')} onPress={() => taskAction(tk.id, 'retry')} /> : null}
         {tk.state === 'error' ? <Button small label={t('Remover')} onPress={() => taskAction(tk.id, 'remove')} /> : null}
       </View>
@@ -728,7 +732,10 @@ function Settings({openConnect, pickFolder, confirm, openLang, openPasswords}) {
             <Text className="font-heavy text-lead text-cloud mt-2">{t('Extração')}</Text>
             <Row label={t('Extrair automaticamente')} value={onOff(c.autoExtract)} onPress={flip('autoExtract')} />
             <Row label={t('Apagar o compactado depois')} value={onOff(c.deleteArchive)} onPress={flip('deleteArchive')} />
-            <Row label={t('Sem subpastas (arquivos soltos na pasta)')} value={onOff(c.flatten)} onPress={flip('flatten')} />
+            <Row label={t('Extrair em')} value={c.extractDest || t('Mesma pasta do download')}
+              onPress={() => (c.extractDest ? config.set({extractDest: ''}) : pickFolder(c.defaultDest, p => config.set({extractDest: p})))} />
+            <Row label={t('Arquivos extraídos')} value={t(FILE_MODES.find(x => x[0] === fileMode(c))[1])} onPress={() => config.set(modeFields(nextFileMode(fileMode(c))))} />
+            <Row label={t('Instalar os .pkg ao terminar')} value={onOff(c.installPkgs)} onPress={flip('installPkgs')} />
             <Row focusKey="set-passwords" label={t('Senhas de arquivos')} value={c.passwords.length ? tn(c.passwords.length, '{n} salva', '{n} salvas') : t('Adicionar')} onPress={() => openPasswords()} />
           <Text className="font-semi text-cap text-mist mt-4">{`Nimbo Downloader ${APP_VERSION} · PS5 React`}</Text>
         </View>

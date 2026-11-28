@@ -5,7 +5,7 @@ import {Bar, Button, Pill, ButtonGlyph, TypeGlyph, TYPE_COLOR, tint} from './ui.
 import {Sheet} from './sheets.jsx';
 import {drives, fsBusy, removeSafely} from './drives.js';
 import {config, queue, toast, ui, useStore} from './store.js';
-import {archiveKind, enqueueCopy, enqueueExtract, flattenInto, fmt, firstVolume, stripArchive, basename, dirname} from './engine.js';
+import {archiveKind, enqueueCopy, enqueueExtract, enqueueInstall, isPkg, defaultOpts, flattenInto, fmt, firstVolume, stripArchive, basename, dirname} from './engine.js';
 import {t, tn, lang, fmtDate} from './i18n.js';
 
 // Enquanto uma exclusão prende o disco, mostra a última listagem em vez de ler de novo.
@@ -133,7 +133,7 @@ export function Files({pickFolder, confirm}) {
     clearSel(); refresh();
   });
   const batchExtract = () => {
-    for (const first of pickedArchives) enqueueExtract(first, {deleteArchive: config.get().deleteArchive, flatten: config.get().flatten});
+    for (const first of pickedArchives) enqueueExtract(first, {...defaultOpts(), extractDest: ''});
     toast(tn(pickedArchives.length, '{n} extração na fila (veja em Downloads)', '{n} extrações na fila (veja em Downloads)'), 'ok');
     clearSel();
   };
@@ -222,6 +222,11 @@ export function Files({pickFolder, confirm}) {
       {actions ? (
         <Sheet title={tn(sel.size, '{n} selecionado', '{n} selecionados')} onClose={() => setActions(false)} width={620}>
           <View className="gap-2">
+            {picked.some(e => !e.isDirectory && isPkg(e.name)) ? <Button primary label={t('Instalar ({n} .pkg)', {n: picked.filter(e => !e.isDirectory && isPkg(e.name)).length})} onPress={() => {
+              setActions(false);
+              const n = picked.filter(e => !e.isDirectory && isPkg(e.name)).filter(e => enqueueInstall(e.full)).length;
+              toast(n ? t('Instalação na fila (veja em Downloads)') : t('Já está na fila'), n ? 'ok' : 'info'); clearSel();
+            }} /> : null}
             {pickedArchives.length ? <Button primary label={t('Extrair')} onPress={() => { setActions(false); batchExtract(); }} /> : null}
             {picked.some(e => e.isDirectory) ? <Button label={t('Tirar arquivos das pastas')} onPress={async () => {
               setActions(false);
@@ -244,9 +249,13 @@ export function Files({pickFolder, confirm}) {
         <Sheet title={menu.name} onClose={() => setMenu(null)} width={700}>
           <Text className="font-semi text-body text-mist">{`${fmt(menu.size)} · ${path}`}</Text>
           <View className="gap-2">
+            {isPkg(menu.name) ? <Button primary label={t('Instalar')} onPress={() => {
+              const ok = enqueueInstall(`${path}/${menu.name}`);
+              toast(ok ? t('Instalação na fila (veja em Downloads)') : t('Já está na fila'), ok ? 'ok' : 'info'); setMenu(null);
+            }} /> : null}
             {archiveKind(menu.name) ? <Button primary label={t('Extrair aqui')} onPress={() => {
               const first = firstVolume(`${path}/${menu.name}`);
-              enqueueExtract(first, {deleteArchive: config.get().deleteArchive, flatten: config.get().flatten});
+              enqueueExtract(first, {...defaultOpts(), extractDest: ''});
               toast(t('Extração na fila (veja em Downloads)'), 'ok'); setMenu(null);
             }} /> : null}
             <Button label={t('Copiar para…')} onPress={() => { const src = `${path}/${menu.name}`; setMenu(null);

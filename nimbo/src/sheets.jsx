@@ -7,6 +7,12 @@ import {QR} from './qr.jsx';
 import {config, useStore, toast, queue, ui} from './store.js';
 import {drives} from './drives.js';
 import {enqueueTorbox, fmt, watchItem} from './engine.js';
+
+// Modo dos arquivos extraídos: como vieram, sem subpastas ou só os .pkg.
+export const FILE_MODES = [['keep', 'Como vieram'], ['flat', 'Sem subpastas'], ['pkg', 'Só os PKGs']];
+export const fileMode = o => (o.pkgOnly ? 'pkg' : o.flatten ? 'flat' : 'keep');
+export const nextFileMode = m => FILE_MODES[(FILE_MODES.findIndex(x => x[0] === m) + 1) % FILE_MODES.length][0];
+export const modeFields = m => ({flatten: m !== 'keep', pkgOnly: m === 'pkg'});
 import {provider, PROVIDERS, jobOf} from './debrid/index.js';
 import {phoneInfo, refreshPhonePage} from './phone.js';
 import {t, tn, LANGS} from './i18n.js';
@@ -69,9 +75,21 @@ export function NotesSheet({title, notes, onClose}) {
 function Toggle({label, value, onChange, dim}) {
   return (
     <View onPress={() => onChange(!value)}
-      className="flex-1 min-w-0 flex-row items-center gap-4 px-5 h-[64px] rounded-2xl bg-haze2 border-[3px] border-transparent focused:border-sun">
+      className="flex-1 min-w-0 flex-row items-center gap-4 px-5 h-[56px] rounded-2xl bg-haze2 border-[3px] border-transparent focused:border-sun">
       <Check on={value} />
       <View className="flex-1 min-w-0"><Text className={dim ? 'font-heavy text-body text-mist' : 'font-heavy text-body text-cloud'} numberOfLines={1}>{t(label)}</Text></View>
+    </View>
+  );
+}
+
+// Opção de várias posições no mesmo bloco do Toggle: ✕ passa para a próxima.
+function Choice({label, value, onPress, dim}) {
+  return (
+    <View onPress={onPress}
+      className="flex-1 min-w-0 flex-row items-center gap-4 px-5 h-[56px] rounded-2xl bg-haze2 border-[3px] border-transparent focused:border-sun">
+      <Text className="font-semi text-body text-mist">{t(label)}</Text>
+      <View className="flex-1 min-w-0"><Text className={dim ? 'font-heavy text-body text-mist' : 'font-heavy text-body text-sun'} numberOfLines={1}>{t(value)}</Text></View>
+      <Text className="font-heavy text-body text-mist">{'‹ ›'}</Text>
     </View>
   );
 }
@@ -97,21 +115,24 @@ export function ItemSheet({item: initial, onClose, onPickFolder}) {
   const [dest, setDest] = useState(cfg.defaultDest);
   const [extract, setExtract] = useState(cfg.autoExtract);
   const [del, setDel] = useState(cfg.deleteArchive);
-  const [flat, setFlat] = useState(!!cfg.flatten);
+  const [mode, setMode] = useState(fileMode(cfg));
+  const [xdest, setXdest] = useState(cfg.extractDest || '');
+  const [install, setInstall] = useState(!!cfg.installPkgs);
+  const opts = {extract, deleteArchive: del, ...modeFields(mode), extractDest: xdest, install};
   const files = item.files.filter(f => picked.has(f.id));
   const total = files.reduce((a, f) => a + f.size, 0);
   const toggle = id => setPicked(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const start = () => {
     if (!item.ready) {
-      watchItem(item.kind, item.id, item.name, dest, {extract, deleteArchive: del, flatten: flat}, item.provider || 'torbox');
+      watchItem(item.kind, item.id, item.name, dest, opts, item.provider || 'torbox');
       toast(`Vou baixar assim que ficar pronto no ${prov.name}`, 'ok');
       onClose();
       return;
     }
     if (item.needsFiles) { toast(loadErr || 'Ainda carregando a lista de arquivos…', loadErr ? 'bad' : 'info'); return; }
     if (!files.length) { toast(t('Marque pelo menos um arquivo'), 'bad'); return; }
-    const n = enqueueTorbox(item, files, dest, {extract, deleteArchive: del, flatten: flat});
+    const n = enqueueTorbox(item, files, dest, opts);
     toast(n ? tn(n, '{n} arquivo na fila', '{n} arquivos na fila') : t('Esses arquivos já estão na fila'), n ? 'ok' : 'info');
     onClose();
   };
@@ -140,7 +161,7 @@ export function ItemSheet({item: initial, onClose, onPickFolder}) {
     <Sheet title={null} onClose={onClose} width={1120}
       actions={[['triangle', 'Baixar', start], all ? ['square', 'Marcar todos', markAll] : null]}>
       <View className="flex-row gap-8 items-center">
-        <Cover name={item.name} files={item.files} w={288} h={162} radius={18} noTitle />
+        <Cover name={item.name} files={item.files} w={240} h={135} radius={18} noTitle />
         <View className="flex-1 min-w-0 gap-2">
           <Text className="font-heavy text-h1 text-cloud" numberOfLines={2}>{name}</Text>
           <Text className="font-semi text-lead text-mist" numberOfLines={1}>{meta}</Text>
@@ -150,15 +171,30 @@ export function ItemSheet({item: initial, onClose, onPickFolder}) {
         </View>
       </View>
       <View className="h-[2px] bg-rim" />
+      {/* Pastas e opções num bloco só, mais juntos: com "Extrair em" e a 4ª opção a janela passava da tela. */}
+      <View className="gap-3">
       <View className="flex-row items-center gap-5">
         <View className="w-[130px]"><Text className="font-semi text-body text-mist">{t('Salvar em')}</Text></View>
         <View className="flex-1 min-w-0"><Text className="font-heavy text-lead text-cloud" numberOfLines={1}>{dest}</Text></View>
         <Button small label={t('Trocar pasta')} onPress={() => onPickFolder(dest, setDest)} />
       </View>
-      <View className="flex-row gap-3">
-        <Toggle label="Extrair ao terminar" value={extract} onChange={setExtract} />
-        <Toggle label="Apagar o compactado" value={del} onChange={setDel} />
-        <Toggle label="Sem subpastas" value={flat} onChange={setFlat} dim={!extract} />
+      {/* 2.3.0: extrair em outra pasta (ex.: baixa no SSD, extrai no HD externo). */}
+      <View className="flex-row items-center gap-5">
+        <View className="w-[130px]"><Text className="font-semi text-body text-mist">{t('Extrair em')}</Text></View>
+        <View className="flex-1 min-w-0"><Text className={extract ? 'font-heavy text-lead text-cloud' : 'font-heavy text-lead text-mist'} numberOfLines={1}>{xdest || t('Mesma pasta do download')}</Text></View>
+        {xdest ? <Button small outline label={t('Mesma pasta')} onPress={() => setXdest('')} /> : null}
+        <Button small label={t('Trocar pasta')} onPress={() => onPickFolder(xdest || dest, setXdest)} />
+      </View>
+      <View className="gap-3">
+        <View className="flex-row gap-3">
+          <Toggle label="Extrair ao terminar" value={extract} onChange={setExtract} />
+          <Toggle label="Apagar o compactado" value={del} onChange={setDel} />
+        </View>
+        <View className="flex-row gap-3">
+          <Choice label="Arquivos:" value={FILE_MODES.find(x => x[0] === mode)[1]} onPress={() => setMode(nextFileMode(mode))} dim={!extract} />
+          <Toggle label="Instalar ao terminar" value={install} onChange={setInstall} />
+        </View>
+      </View>
       </View>
       {all ? (
         <View className="gap-2">
@@ -166,7 +202,7 @@ export function ItemSheet({item: initial, onClose, onPickFolder}) {
             <View className="flex-1"><Text className="font-semi text-body text-mist">{t(`${picked.size} de ${item.files.length} arquivos marcados`)}</Text></View>
             <Button small outline label={picked.size === item.files.length ? 'Desmarcar todos' : 'Marcar todos'} onPress={markAll} />
           </View>
-          <ScrollView className="max-h-[230px]">
+          <ScrollView className="max-h-[104px]">
             <View className="gap-1">
               {item.files.map(f => (
                 <View key={f.id} onPress={() => toggle(f.id)} className="flex-row items-center gap-4 px-4 h-[48px] rounded-xl border-[3px] border-transparent focused:border-sun">

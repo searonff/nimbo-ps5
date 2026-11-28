@@ -1,6 +1,6 @@
 // Motor: fila de downloads (TorBox ou link direto), extração automática e cópias.
 // Um trabalho pesado por vez: o PS5 React recomenda não extrair enquanto baixa.
-import {Archives, Downloads, FileSystem, Notifications, Power} from '@ps5-react/core';
+import {Archives, Downloads, FileSystem, Notifications, Packages, Power} from '@ps5-react/core';
 import {config, queue, ui, nextId, toast} from './store.js';
 import * as torbox from './torbox.js';
 import {provider} from './debrid/index.js';
@@ -122,7 +122,20 @@ function flushProgress(force) {
 // Ao terminar, aplica o último progresso e esquece o item (nada atrasado sobrescreve o estado final).
 function endProgress(id) { const e = live.get(id); live.delete(id); if (e) (e.kind === 'job' ? patchJob : patchTask)(id, e.patch); }
 
-export function enqueueTorbox(item, files, dest, {extract, deleteArchive, flatten}) {
+// Opções de cada download, vindas dos Ajustes (a janela de download pode trocar qualquer uma).
+// extractDest: pasta onde extrair ('' = a mesma do download). pkgOnly: depois de extrair, deixa só
+// os .pkg soltos na pasta e apaga o resto. install: instala os .pkg ao terminar.
+export function defaultOpts(c = config.get()) {
+  return {extract: !!c.autoExtract, deleteArchive: !!c.deleteArchive, flatten: !!c.flatten,
+    extractDest: c.extractDest || '', pkgOnly: !!c.pkgOnly, install: !!c.installPkgs};
+}
+// Campos das opções guardados no item da fila.
+function optFields(o) {
+  return {extract: !!o.extract, deleteArchive: !!o.deleteArchive, flatten: !!o.flatten,
+    extractDest: o.extractDest || '', pkgOnly: !!o.pkgOnly, install: !!o.install};
+}
+
+export function enqueueTorbox(item, files, dest, opts) {
   FileSystem.mkdir(dest, {recursive: true});
   let added = 0;
   const current = jobs();
@@ -135,7 +148,7 @@ export function enqueueTorbox(item, files, dest, {extract, deleteArchive, flatte
       id: nextId(), type: prov === 'torbox' ? 'torbox' : 'debrid', provider: prov, link: f.link || '',
       tbKind: item.kind, itemId: item.id, fileId: f.id, itemName: item.name,
       name: basename(path), path, root: dest, size: f.size || 0, written: 0, state: 'queued', error: '',
-      extract, deleteArchive, flatten: !!flatten, created: Date.now(),
+      ...optFields(opts), created: Date.now(),
     });
     added++;
   }
@@ -143,22 +156,35 @@ export function enqueueTorbox(item, files, dest, {extract, deleteArchive, flatte
   return added;
 }
 
-export function enqueueDirect(url, dest, {extract, deleteArchive, flatten}, givenName) {
+export function enqueueDirect(url, dest, opts, givenName) {
   FileSystem.mkdir(dest, {recursive: true});
   let name = givenName || (() => { try { return decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'download'); } catch (_) { return 'download'; } })();
   const path = unique(`${dest}/${sanitize(name)}`);
   queue.set(q => ({...q, jobs: q.jobs.concat([{
     id: nextId(), type: 'direct', url, name: basename(path), path, root: dest, size: 0, written: 0, state: 'queued', error: '',
-    extract, deleteArchive, flatten: !!flatten, created: Date.now(),
+    ...optFields(opts), created: Date.now(),
   }])}));
 }
 
-export function enqueueExtract(first, {deleteArchive, auto, flatten}) {
+export function enqueueExtract(first, {deleteArchive, auto, flatten, extractDest, pkgOnly, install}) {
   if (tasks().some(t => t.type === 'extract' && t.src === first && ['queued', 'running', 'done'].includes(t.state))) return;
   queue.set(q => ({...q, tasks: q.tasks.concat([{
-    id: nextId(), type: 'extract', src: first, name: basename(first), dest: dirname(first), state: 'queued',
-    written: 0, total: 0, error: '', deleteArchive, auto: !!auto, flatten: !!flatten, created: Date.now(),
+    id: nextId(), type: 'extract', src: first, name: basename(first), dest: extractDest || dirname(first), state: 'queued',
+    written: 0, total: 0, error: '', deleteArchive, auto: !!auto, flatten: !!flatten, pkgOnly: !!pkgOnly,
+    install: !!install, created: Date.now(),
   }])}));
+}
+
+// Instalação de .pkg pelo serviço do console (Packages.install manda um payload ao carregador
+// da porta 9021: etaHEN, ou o elfldr que o onionHEN pede). Uma por vez, na vaga de disco.
+export const isPkg = name => /\.f?pkg$/i.test(String(name));
+export function enqueueInstall(path, {auto} = {}) {
+  if (tasks().some(t => t.type === 'install' && t.src === path && ['queued', 'running'].includes(t.state))) return false;
+  queue.set(q => ({...q, tasks: q.tasks.concat([{
+    id: nextId(), type: 'install', src: path, name: basename(path), dest: dirname(path), state: 'queued',
+    written: 0, total: 0, status: '', error: '', auto: !!auto, created: Date.now(),
+  }])}));
+  return true;
 }
 
 function fsChanged() { try { ui.set({fsTick: (ui.get().fsTick || 0) + 1}); } catch (_) { /* sem tela */ } }
@@ -166,7 +192,7 @@ function fsChanged() { try { ui.set({fsTick: (ui.get().fsTick || 0) + 1}); } cat
 // Tira todos os arquivos de dentro de `dir` (em qualquer nível) e os põe soltos em `target`;
 // nome repetido ganha " (1)", nada é sobrescrito. As pastas que ficarem vazias são apagadas.
 // Cede a vez a cada 40 arquivos para não travar a tela e a música. Devolve quantos moveu.
-export async function flattenInto(dir, target) {
+export async function flattenInto(dir, target, out) {
   const files = [], dirs = [];
   const walk = d => {
     let list = [];
@@ -180,7 +206,7 @@ export async function flattenInto(dir, target) {
   let moved = 0;
   for (const f of files) {
     if (dirname(f) === target) continue;   // já está solto no destino
-    try { FileSystem.rename(f, unique(`${target}/${basename(f)}`)); moved++; } catch (_) { /* fica onde está */ }
+    try { const to = unique(`${target}/${basename(f)}`); FileSystem.rename(f, to); moved++; if (out) out.push(to); } catch (_) { /* fica onde está */ }
     if (moved % 40 === 0) await new Promise(r => setTimeout(r, 0));
   }
   // Apaga de baixo para cima só as pastas vazias (a de origem também, se não for o próprio destino).
@@ -369,18 +395,46 @@ function afterDownload(job) {
     const pending = jobs().some(j => (j.provider || 'torbox') === prov && j.tbKind === job.tbKind && j.itemId === job.itemId && j.state !== 'done');
     if (!pending) provider(prov).remove({provider: prov, kind: job.tbKind, id: job.itemId, name: job.itemName}).catch(() => {});
   }
+  // .pkg baixado direto (sem compactado): instala se pedido.
+  if (job.install && isPkg(job.path)) { enqueueInstall(job.path, {auto: true}); return; }
   if (!job.extract) return;
   const first = firstVolume(job.path);
   if (!first) return;
   const waiting = jobs().some(j => j.state !== 'done' && firstVolume(j.path) === first);
   if (waiting || !FileSystem.exists(first)) return;
-  enqueueExtract(first, {deleteArchive: job.deleteArchive, auto: true, flatten: job.flatten});
+  enqueueExtract(first, {...optFields(job), auto: true});
 }
 
 function passwordError(m) { return /password|passphrase|decrypt|encrypt/i.test(m); }
 
+// Só os PKGs: tira os .pkg da pasta extraída (em qualquer nível), põe soltos em `target` e apaga
+// a pasta extraída com o resto. Só mexe no que veio desta extração: o que já estava em `target`
+// fica intacto. Sem nenhum .pkg, não apaga nada. Devolve os caminhos finais dos .pkg.
+async function keepOnlyPkgs(dir, target) {
+  const found = [];
+  const walk = d => {
+    let list = [];
+    try { list = FileSystem.readDir(d); } catch (_) { return; }
+    for (const e of list) {
+      const full = `${d}/${e.name}`;
+      if (e.isDirectory) walk(full); else if (isPkg(e.name)) found.push(full);
+    }
+  };
+  walk(dir);
+  if (!found.length) return [];
+  const out = [];
+  for (const f of found) {
+    const to = unique(`${target}/${basename(f)}`);
+    try { FileSystem.rename(f, to); out.push(to); } catch (_) { /* fica na pasta extraída, que então não é apagada */ }
+  }
+  if (out.length === found.length && dir !== target) await removeSafely(dir).catch(() => {});
+  fsChanged();
+  return out;
+}
+
 async function runExtract(task) {
   const sources = volumes(task.src);
+  try { FileSystem.mkdir(task.dest, {recursive: true}); } catch (_) { /* o extrator avisa se não der */ }
   const dest = unique(`${task.dest}/${sanitize(stripArchive(basename(task.src)))}`);
   const passwords = [''].concat(config.get().passwords || []);
   patchTask(task.id, {state: 'running', step: 'extract', written: 0, error: ''});
@@ -393,11 +447,22 @@ async function runExtract(task) {
       await handle.done;
       unsub(); endProgress(task.id); ct = null;
       if (task.deleteArchive) for (const s of sources) removeSafely(s, {background: true}).catch(() => {});
-      let result = dest;
-      if (task.flatten) { await flattenInto(dest, task.dest); result = task.dest; }   // sem subpastas: tudo solto na pasta escolhida
-      patchTask(task.id, {state: 'done', result, finished: Date.now()});
+      let result = dest, pkgs = [];
+      if (task.pkgOnly) {
+        pkgs = await keepOnlyPkgs(dest, task.dest);
+        if (pkgs.length) result = task.dest;
+        else toast('Nenhum .pkg no compactado: mantive todos os arquivos.', 'info');
+      }
+      // sem subpastas: tudo solto na pasta escolhida
+      if (!pkgs.length && task.flatten) {
+        const moved = [];
+        await flattenInto(dest, task.dest, moved); result = task.dest;
+        if (task.install) pkgs = moved.filter(isPkg);
+      } else if (task.install && !pkgs.length) pkgs = findPkgs(dest);
+      patchTask(task.id, {state: 'done', result, pkgs, finished: Date.now()});
       Notifications.show('Extração concluída', basename(dest));
-      toast(`Extraído: ${basename(dest)}`, 'ok');
+      toast(task.pkgOnly && pkgs.length ? `Extraído: ${pkgs.length} .pkg em ${task.dest}` : `Extraído: ${basename(dest)}`, 'ok');
+      if (task.install) for (const p of pkgs) enqueueInstall(p, {auto: true});
       return;
     } catch (error) {
       unsub(); endProgress(task.id); ct = null;
@@ -414,6 +479,51 @@ async function runExtract(task) {
   } else if (/missing|truncat|volume/i.test(lastError)) msg = 'Arquivo incompleto ou faltando partes.';
   patchTask(task.id, {state: 'error', error: msg});
   Notifications.show('Falha ao extrair', task.name);
+}
+
+// .pkg dentro de uma pasta (sem descer mais que 3 níveis), para instalar o que veio de uma extração.
+function findPkgs(dir, depth = 0) {
+  let list = [];
+  try { list = FileSystem.readDir(dir); } catch (_) { return []; }
+  return list.flatMap(e => (e.isDirectory ? (depth < 3 ? findPkgs(`${dir}/${e.name}`, depth + 1) : []) : isPkg(e.name) ? [`${dir}/${e.name}`] : []));
+}
+
+const INSTALL_STATUS = {transferring: 'Copiando para o console', promoting: 'Finalizando', playable: 'Pronto para jogar'};
+export const installStatus = s => INSTALL_STATUS[s] || '';
+
+function friendlyInstallError(m) {
+  if (/9021|loader|connect|refused/i.test(m)) return 'O carregador de payloads (porta 9021) não respondeu. Ative o etaHEN ou o elfldr e tente de novo.';
+  if (/space|ENOSPC/i.test(m)) return 'Sem espaço no console para instalar.';
+  if (/exist|already/i.test(m)) return 'Este jogo (ou esta versão) já está instalado.';
+  if (/preview|desktop|not supported/i.test(m)) return 'A instalação só funciona no PS5.';
+  return m;
+}
+const stripPkg = n => String(n).replace(/\.f?pkg$/i, '');
+
+async function runInstall(task) {
+  if (!FileSystem.exists(task.src)) { patchTask(task.id, {state: 'error', error: 'O arquivo .pkg não existe mais.'}); return; }
+  patchTask(task.id, {state: 'running', written: 0, total: 0, status: '', error: ''});
+  let handle;
+  try { handle = Packages.install({path: task.src, name: stripPkg(task.name)}); } catch (e) {
+    patchTask(task.id, {state: 'error', error: friendlyInstallError(String(e && e.message || e))}); return;
+  }
+  ct = {kind: 'task', id: task.id, handle};
+  const unsub = handle.subscribe(p => liveProgress('task', task.id, {written: p.written || 0, total: p.total || 0, status: p.status || ''}));
+  try {
+    await handle.done;
+    unsub(); endProgress(task.id); ct = null;
+    patchTask(task.id, {state: 'done', status: 'playable', result: task.src, finished: Date.now()});
+    Notifications.show('Instalação concluída', task.name);
+    toast(`Instalado: ${task.name}`, 'ok');
+  } catch (error) {
+    unsub(); endProgress(task.id); ct = null;
+    if (error && error.name === 'AbortError') {
+      patchTask(task.id, {state: 'canceled', error: 'Parei de acompanhar; o console pode terminar a instalação sozinho.'});
+      return;
+    }
+    patchTask(task.id, {state: 'error', error: friendlyInstallError(String(error && error.message || error))});
+    Notifications.show('Falha ao instalar', task.name);
+  }
 }
 
 async function runCopy(task) {
@@ -469,7 +579,12 @@ function step() {
   // Uma coisa por vez. O SDK pede para não extrair durante download: o limite de memória do
   // descompactador (64 MiB) supõe que nada grande roda junto.
   const task = tasks().find(t => t.state === 'queued');
-  if (task) { setAwake(true); guard((task.type === 'extract' ? runExtract : runCopy)(task), p => patchTask(task.id, p), 'task'); return; }
+  if (task) {
+    setAwake(true);
+    const run = task.type === 'extract' ? runExtract : task.type === 'install' ? runInstall : runCopy;
+    guard(run(task), p => patchTask(task.id, p), 'task');
+    return;
+  }
   const job = jobs().find(j => j.state === 'queued');
   if (job) { setAwake(true); guard(startJob(job), p => patchJob(job.id, p), 'job'); return; }
   setAwake(false);
@@ -492,7 +607,7 @@ async function checkWatches() {
         if (!item || !item.ready) continue;
         if (item.needsFiles) item = await p.details(item).catch(() => null);
         if (!item || !item.files.length) continue;
-        enqueueTorbox(item, item.files, w.dest, {extract: w.extract, deleteArchive: w.deleteArchive, flatten: w.flatten});
+        enqueueTorbox(item, item.files, w.dest, w);
         queue.set(q => ({...q, watches: q.watches.filter(x => x !== w && !((x.provider || 'torbox') === pid && x.kind === w.kind && x.id === w.id))}));
         Notifications.show(`Pronto no ${p.name}`, item.name);
         toast(`Pronto no ${p.name}, baixando: ${item.name}`, 'ok');
@@ -511,7 +626,10 @@ export function startEngine() {
   queue.set(q => ({
     ...q,
     jobs: q.jobs.map(j => (j.state === 'downloading' ? {...j, state: 'queued'} : j)),
-    tasks: q.tasks.map(t => (t.state === 'running' ? {...t, state: 'queued'} : t)),
+    // Instalação interrompida não volta sozinha: o console pode ter terminado (ou ainda estar) instalando.
+    tasks: q.tasks.map(t => (t.state !== 'running' ? t : t.type === 'install'
+      ? {...t, state: 'error', error: 'O app fechou durante a instalação. Confira na tela inicial ou tente de novo.'}
+      : {...t, state: 'queued'})),
   }));
   applyRateLimit();
   setInterval(step, 500);

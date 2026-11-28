@@ -1,7 +1,7 @@
 // Página do celular: servidor local com PIN de 6 dígitos (LocalServer do PS5 React).
 import {LocalServer} from '@ps5-react/core';
 import {config, queue, ui, toast} from './store.js';
-import {enqueueTorbox, enqueueDirect, jobAction, watchItem} from './engine.js';
+import {enqueueTorbox, enqueueDirect, jobAction, watchItem, defaultOpts} from './engine.js';
 import {PROVIDERS, provider, linkedProviders} from './debrid/index.js';
 import {t} from './i18n.js';
 
@@ -63,7 +63,7 @@ if(view=='q'){if(!st){v.innerHTML='';return}
 var live=st.jobs.filter(function(j){return j.state=='downloading'||j.state=='paused'||j.state=='error'}),wait=st.jobs.filter(function(j){return j.state=='queued'}),done=st.jobs.filter(function(j){return j.state=='done'}),run=st.tasks.filter(function(t){return t.state=='running'||t.state=='queued'});
 h='<h1>⟦Fila⟧</h1><p class="sum">'+live.length+' ⟦ativos⟧ · '+wait.length+' ⟦esperando⟧'+(st.speed>0?' · '+f(st.speed)+'/s':'')+'</p>';
 live.forEach(function(j){h+=job(j)});
-run.forEach(function(t){var p=t.total?Math.round((t.written||0)/t.total*100):0;h+='<section class="card"><div class="top"><span class="t">'+e(t.name)+'</span><span class="pc k">'+(t.type=='extract'?'⟦Extraindo⟧':'⟦Copiando⟧')+'</span></div><div class="bar k"><i style="width:'+p+'%"></i></div></section>'});
+run.forEach(function(t){var p=t.total?Math.round((t.written||0)/t.total*100):0;h+='<section class="card"><div class="top"><span class="t">'+e(t.name)+'</span><span class="pc k">'+(t.type=='extract'?'⟦Extraindo⟧':t.type=='install'?'⟦Instalando⟧':'⟦Copiando⟧')+'</span></div><div class="bar k"><i style="width:'+p+'%"></i></div></section>'});
 if(wait.length)h+='<h2>⟦Esperando⟧</h2><div class="list">'+wait.map(function(j){return'<div class="li"><span>'+e(j.name)+'</span><span>'+f(j.size)+'</span></div>'}).join('')+'</div>';
 if(done.length)h+='<h2>⟦Concluídos⟧</h2><div class="list">'+done.map(function(j){return'<div class="li"><span>'+e(j.name)+'</span><span class="ok">'+f(j.size)+'</span></div>'}).join('')+'</div>';
 if(!live.length&&!wait.length&&!run.length&&!done.length)h+='<p class="sum">⟦Nada na fila. Use Adicionar ou Nuvem.⟧</p>';v.innerHTML=h}
@@ -151,7 +151,7 @@ function serve() {
         if (!item) { reply(r.id, {error: 'Item não encontrado'}); continue; }
         const c = config.get();
         const p = provider(item.provider);
-        const opts = {extract: c.autoExtract, deleteArchive: c.deleteArchive, flatten: c.flatten};
+        const opts = defaultOpts(c);
         if (item.ready) {
           const id = r.id;
           (item.needsFiles ? p.details(item) : Promise.resolve(item)).then(full => {
@@ -167,7 +167,7 @@ function serve() {
         const c = config.get();
         const link = body.link.trim().slice(0, 4000);
         if (body.direct && /^https?:\/\//i.test(link)) {
-          enqueueDirect(link, c.defaultDest, {extract: c.autoExtract, deleteArchive: c.deleteArchive, flatten: c.flatten});
+          enqueueDirect(link, c.defaultDest, defaultOpts(c));
           toast('Celular: link direto na fila', 'ok');
           reply(r.id, {message: 'Na fila do PS5'});
           continue;
@@ -177,7 +177,7 @@ function serve() {
         const once = (obj) => { if (!answered) { answered = true; reply(id, obj); } };
         const p = provider(body.service || (linkedProviders()[0] || {}).id);
         if (!p.linked()) { reply(id, {error: 'Conecte um serviço no PS5 (Ajustes > Serviços de nuvem) ou escolha Link direto.'}); continue; }
-        const opts = {extract: c.autoExtract, deleteArchive: c.deleteArchive, flatten: c.flatten};
+        const opts = defaultOpts(c);
         setTimeout(() => once({message: `Enviando ao ${p.name}… confira a fila em instantes`}), 4000);
         p.add(link).then(res => {
           if (res.direct) {   // link de site (hoster) liberado pelo serviço: baixa direto
