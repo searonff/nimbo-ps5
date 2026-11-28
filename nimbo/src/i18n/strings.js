@@ -573,7 +573,15 @@ export default {
 "{s} em {n} arquivos": "{s} in {n} files",
 "{n} item": "{n} item",
 "{n} itens": "{n} items",
-"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "The console didn't start installing. An update or DLC needs the game installed first."
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "The console didn't start installing. An update or DLC needs the game installed first.",
+"Abrir pasta": "Open folder",
+"Na fila do instalador": "Waiting in the installer",
+"Começando": "Starting",
+"Conferindo": "Checking",
+"Esperando o console": "Waiting for the console",
+"Parei de acompanhar; o instalador e o console seguem sozinhos.": "Stopped following; the installer and the console carry on by themselves.",
+"O instalador parou de responder (o console reiniciou?). Tente de novo.": "The installer stopped responding (did the console restart?). Try again.",
+"faltam {a}": "{a} left"
 },
 "es": {
 "Painel": "Inicio",
@@ -981,7 +989,7 @@ export default {
 "Baixando agora": "Descargando ahora",
 "Baixando agora · mais {n} na fila": "Descargando ahora · {n} más en cola",
 "{a} extraídos": "{a} extraídos",
-"falta {a}": "faltan {a}",
+"falta {a}": "falta {a}",
 "Analisando {r}: {b} em {n} arquivos": "Analizando {r}: {b} en {n} archivos",
 "Uso de {r}: {b} em {n} arquivos": "Uso de {r}: {b} en {n} archivos",
 "{n} extração na fila (veja em Downloads)": "{n} extracción en cola (mira Descargas)",
@@ -1148,7 +1156,15 @@ export default {
 "{s} em {n} arquivos": "{s} en {n} archivos",
 "{n} item": "{n} elemento",
 "{n} itens": "{n} elementos",
-"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La consola no empezó a instalar. Una actualización o DLC necesita el juego instalado antes."
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La consola no empezó a instalar. Una actualización o DLC necesita el juego instalado antes.",
+"Abrir pasta": "Abrir carpeta",
+"Na fila do instalador": "En la cola del instalador",
+"Começando": "Comenzando",
+"Conferindo": "Comprobando",
+"Esperando o console": "Esperando a la consola",
+"Parei de acompanhar; o instalador e o console seguem sozinhos.": "Dejé de seguir; el instalador y la consola siguen solos.",
+"O instalador parou de responder (o console reiniciou?). Tente de novo.": "El instalador dejó de responder (¿se reinició la consola?). Inténtalo de nuevo.",
+"faltam {a}": "faltan {a}"
 },
 "fr": {
 "Painel": "Accueil",
@@ -1723,7 +1739,15 @@ export default {
 "{s} em {n} arquivos": "{s} en {n} fichiers",
 "{n} item": "{n} élément",
 "{n} itens": "{n} éléments",
-"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La console n'a pas commencé l'installation. Une mise à jour ou un DLC exige que le jeu soit installé avant."
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La console n'a pas commencé l'installation. Une mise à jour ou un DLC exige que le jeu soit installé avant.",
+"Abrir pasta": "Ouvrir le dossier",
+"Na fila do instalador": "En attente dans l'installateur",
+"Começando": "Démarrage",
+"Conferindo": "Vérification",
+"Esperando o console": "En attente de la console",
+"Parei de acompanhar; o instalador e o console seguem sozinhos.": "Suivi arrêté ; l'installateur et la console continuent seuls.",
+"O instalador parou de responder (o console reiniciou?). Tente de novo.": "L'installateur ne répond plus (la console a redémarré ?). Réessayez.",
+"faltam {a}": "restent {a}"
 },
 "de": {
 "Painel": "Start",
@@ -2298,7 +2322,15 @@ export default {
 "{s} em {n} arquivos": "{s} in {n} Dateien",
 "{n} item": "{n} Element",
 "{n} itens": "{n} Elemente",
-"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "Die Konsole hat nicht mit der Installation begonnen. Update oder DLC brauchen zuerst das installierte Spiel."
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "Die Konsole hat nicht mit der Installation begonnen. Update oder DLC brauchen zuerst das installierte Spiel.",
+"Abrir pasta": "Ordner öffnen",
+"Na fila do instalador": "Wartet im Installer",
+"Começando": "Startet",
+"Conferindo": "Prüfe",
+"Esperando o console": "Warte auf die Konsole",
+"Parei de acompanhar; o instalador e o console seguem sozinhos.": "Verfolgung beendet; Installer und Konsole machen allein weiter.",
+"O instalador parou de responder (o console reiniciou?). Tente de novo.": "Der Installer antwortet nicht mehr (Konsole neu gestartet?). Erneut versuchen.",
+"faltam {a}": "noch {a}"
 },
 "it": {
 "Painel": "Home",
@@ -2706,7 +2738,7 @@ export default {
 "Baixando agora": "Download in corso",
 "Baixando agora · mais {n} na fila": "Download in corso · altri {n} in coda",
 "{a} extraídos": "{a} estratti",
-"falta {a}": "mancano {a}",
+"falta {a}": "manca {a}",
 "Analisando {r}: {b} em {n} arquivos": "Analisi di {r}: {b} in {n} file",
 "Uso de {r}: {b} em {n} arquivos": "Utilizzo di {r}: {b} in {n} file",
 "{n} extração na fila (veja em Downloads)": "{n} estrazione in coda (vedi Download)",
@@ -2873,6 +2905,14 @@ export default {
 "{s} em {n} arquivos": "{s} in {n} file",
 "{n} item": "{n} elemento",
 "{n} itens": "{n} elementi",
-"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La console non ha iniziato l'installazione. Aggiornamento o DLC richiedono prima il gioco installato."
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La console non ha iniziato l'installazione. Aggiornamento o DLC richiedono prima il gioco installato.",
+"Abrir pasta": "Apri cartella",
+"Na fila do instalador": "In coda nell'installer",
+"Começando": "Avvio",
+"Conferindo": "Verifica",
+"Esperando o console": "In attesa della console",
+"Parei de acompanhar; o instalador e o console seguem sozinhos.": "Non seguo più; l'installer e la console proseguono da soli.",
+"O instalador parou de responder (o console reiniciou?). Tente de novo.": "L'installer non risponde più (la console si è riavviata?). Riprova.",
+"faltam {a}": "mancano {a}"
 }
 };

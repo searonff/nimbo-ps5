@@ -404,7 +404,7 @@ Conferindo…	Checking…	Comprobando…	Vérification…	Wird geprüft…	Verif
 Baixando agora	Downloading now	Descargando ahora	Téléchargement en cours	Wird geladen	Download in corso
 Baixando agora · mais {n} na fila	Downloading now · {n} more queued	Descargando ahora · {n} más en cola	Téléchargement en cours · {n} de plus en file	Wird geladen · {n} weitere eingereiht	Download in corso · altri {n} in coda
 {a} extraídos	{a} extracted	{a} extraídos	{a} extraits	{a} entpackt	{a} estratti
-falta {a}	{a} left	faltan {a}	reste {a}	noch {a}	mancano {a}
+falta {a}	{a} left	falta {a}	reste {a}	noch {a}	manca {a}
 Analisando {r}: {b} em {n} arquivos	Analyzing {r}: {b} in {n} files	Analizando {r}: {b} en {n} archivos	Analyse de {r} : {b} dans {n} fichiers	Analyse von {r}: {b} in {n} Dateien	Analisi di {r}: {b} in {n} file
 Uso de {r}: {b} em {n} arquivos	Usage of {r}: {b} in {n} files	Uso de {r}: {b} en {n} archivos	Utilisation de {r} : {b} dans {n} fichiers	Belegung von {r}: {b} in {n} Dateien	Utilizzo di {r}: {b} in {n} file
 {n} extração na fila (veja em Downloads)	{n} extraction queued (see Downloads)	{n} extracción en cola (mira Descargas)	{n} extraction en file (voir Téléchargements)	{n} Entpacken eingereiht (siehe Downloads)	{n} estrazione in coda (vedi Download)
@@ -573,3 +573,11 @@ Só .pkg	Only .pkg	Solo .pkg	Seulement .pkg	Nur .pkg	Solo .pkg
 {n} item	{n} item	{n} elemento	{n} élément	{n} Element	{n} elemento
 {n} itens	{n} items	{n} elementos	{n} éléments	{n} Elemente	{n} elementi
 O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.	The console didn't start installing. An update or DLC needs the game installed first.	La consola no empezó a instalar. Una actualización o DLC necesita el juego instalado antes.	La console n'a pas commencé l'installation. Une mise à jour ou un DLC exige que le jeu soit installé avant.	Die Konsole hat nicht mit der Installation begonnen. Update oder DLC brauchen zuerst das installierte Spiel.	La console non ha iniziato l'installazione. Aggiornamento o DLC richiedono prima il gioco installato.
+Abrir pasta	Open folder	Abrir carpeta	Ouvrir le dossier	Ordner öffnen	Apri cartella
+Na fila do instalador	Waiting in the installer	En la cola del instalador	En attente dans l'installateur	Wartet im Installer	In coda nell'installer
+Começando	Starting	Comenzando	Démarrage	Startet	Avvio
+Conferindo	Checking	Comprobando	Vérification	Prüfe	Verifica
+Esperando o console	Waiting for the console	Esperando a la consola	En attente de la console	Warte auf die Konsole	In attesa della console
+Parei de acompanhar; o instalador e o console seguem sozinhos.	Stopped following; the installer and the console carry on by themselves.	Dejé de seguir; el instalador y la consola siguen solos.	Suivi arrêté ; l'installateur et la console continuent seuls.	Verfolgung beendet; Installer und Konsole machen allein weiter.	Non seguo più; l'installer e la console proseguono da soli.
+O instalador parou de responder (o console reiniciou?). Tente de novo.	The installer stopped responding (did the console restart?). Try again.	El instalador dejó de responder (¿se reinició la consola?). Inténtalo de nuevo.	L'installateur ne répond plus (la console a redémarré ?). Réessayez.	Der Installer antwortet nicht mehr (Konsole neu gestartet?). Erneut versuchen.	L'installer non risponde più (la console si è riavviata?). Riprova.
+faltam {a}	{a} left	faltan {a}	restent {a}	noch {a}	mancano {a}

@@ -15,6 +15,8 @@
 //   - lê com lseek+read (o pread falhava em alguns pacotes no USB).
 //   - arquivo desconhecido: o motivo traz os primeiros bytes em hex, para diagnóstico.
 #include <ctype.h>
+#include <signal.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -126,18 +128,45 @@ static void content_id_from_name(const char* path, char out[37]) {
   }
 }
 
-int main(void) {
-  char magic[8], path[1024], name[256], line[640];
-  if (!read_line(magic, sizeof magic) || strcmp(magic, "PKI1") || !read_line(path, sizeof path) ||
-      !read_line(name, sizeof name)) return 1;
-  if (!allowed(path)) return fail(0, "The package path is not allowed.");
+// ---------- andamento ----------
+// PKI1 (um pacote, o Packages.install do SDK): responde pelo socket, como antes.
+// PKI2 (lista, o Nimbo): cada pacote tem um arquivo de status, regravado a cada segundo, numa linha:
+//   "<estado> <bytes> <total> <código hex> <etapa do console>|<content ID>|<motivo>"
+// estado: wait (na fila do instalador), run, ok, fail. O Nimbo lê esses arquivos: assim a instalação
+// segue (e é acompanhada) mesmo com o app fechado, e reabrir não manda instalar de novo.
+static const char* status_file = NULL;
+
+static void put(const char* state, uint64_t done, uint64_t total, unsigned code, const char* step, const char* cid, const char* reason) {
+  if (!status_file) return;
+  char line[900], tmp[600];
+  snprintf(line, sizeof line, "%s %llu %llu %08x %s|%s|%s\n", state, (unsigned long long)done, (unsigned long long)total, code,
+           step && step[0] ? step : "-", cid ? cid : "", reason ? reason : "");
+  snprintf(tmp, sizeof tmp, "%s.tmp", status_file);
+  const int f = open(tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+  if (f < 0) return;
+  (void)!write(f, line, strlen(line));
+  close(f);
+  rename(tmp, status_file);
+}
+
+static int failed(unsigned code, const char* reason, const char* cid) {
+  if (status_file) { put("fail", 0, 0, code, "-", cid, reason); return 1; }
+  return fail(code, reason);
+}
+
+static int loaded = 0;
+
+// Instala um pacote e acompanha até o fim. 0 = jogável.
+static int install_one(const char* path, const char* name) {
+  char line[640];
+  if (!allowed(path)) return failed(0, "The package path is not allowed.", "");
 
   // PS4: começa com \x7FCNT e traz o content ID em 0x40.
   // PS5: começa com \x7F?IH (FIH, LIH...); o FIH guarda em 0x58 (little-endian) o offset de um CNT interno.
   unsigned char head[0x100];
   memset(head, 0, sizeof head);
   const int file = open(path, O_RDONLY);
-  if (file < 0) return fail(0, "The package could not be opened.");
+  if (file < 0) return failed(0, "The package could not be opened.", "");
   const ssize_t got = read_at(file, head, sizeof head, 0);
   char content_id[37] = {0};
   int ps5 = 0;
@@ -157,17 +186,21 @@ int main(void) {
     int n = snprintf(reason, sizeof reason, "The file is not a PS4 or PS5 package (header");
     for (int i = 0; i < 8 && i < got && n < (int)sizeof reason - 4; ++i) n += snprintf(reason + n, sizeof reason - (size_t)n, " %02x", head[i]);
     snprintf(reason + n, sizeof reason - (size_t)n, ").");
-    return fail(0, reason);
+    return failed(0, reason, "");
   }
   close(file);
   content_id[36] = 0;
   if (!content_id_at(content_id)) content_id_from_name(path, content_id);
-  say("ready\n");
+  if (!status_file) say("ready\n");
+  put("run", 0, 0, 0, "starting", content_id, "");
 
-  (void)sceUserServiceInitialize(NULL);
-  int result = load();
-  if (result) return fail((unsigned)result, "The install library could not be loaded.");
-  if ((result = initialize())) return fail((unsigned)result, "The install service did not start.");
+  int result;
+  if (!loaded) {
+    (void)sceUserServiceInitialize(NULL);
+    if ((result = load())) return failed((unsigned)result, "The install library could not be loaded.", content_id);
+    if ((result = initialize())) return failed((unsigned)result, "The install service did not start.", content_id);
+    loaded = 1;
+  }
 
   // O serviço lê pacotes do SSD interno pela visão /user do /data.
   char uri[1100];
@@ -178,11 +211,11 @@ int main(void) {
   meta.content_name = name; meta.icon_url = "";
   PkgInfo info;
   memset(&info, 0, sizeof info);
-  if ((result = install(&meta, &info, &playgo))) return fail((unsigned)result, "The console refused the package.");
+  if ((result = install(&meta, &info, &playgo))) return failed((unsigned)result, "The console refused the package.", content_id);
   info.content_id[sizeof info.content_id - 1] = 0;
   const char* installing = info.content_id[0] ? info.content_id : content_id;
   snprintf(line, sizeof line, "started %s\n", installing);
-  say(line);
+  if (!status_file) say(line);
 
   // O console instala em segundo plano; o status diz a etapa até ficar jogável. Status ilegível
   // depois de todos os bytes copiados = instalação terminou e saiu da fila.
@@ -193,9 +226,10 @@ int main(void) {
     InstallStatus status;
     memset(&status, 0, sizeof status);
     if (!installing[0] || (result = install_status(installing, &status))) {
+      put("run", done, total, 0, "checking", installing, "");
       if (++unreadable >= 10) {
-        if (!installing[0] || (total && done >= total)) { say("ok\n"); return 0; }
-        return fail((unsigned)result, "The install status could not be read.");
+        if (!installing[0] || (total && done >= total)) { put("ok", total, total, 0, "playable", installing, ""); if (!status_file) say("ok\n"); return 0; }
+        return failed((unsigned)result, "The install status could not be read.", installing);
       }
       continue;
     }
@@ -203,17 +237,48 @@ int main(void) {
     status.status[sizeof status.status - 1] = 0;
     done = status.downloaded; total = status.total;
     snprintf(line, sizeof line, "p %llu %llu %s\n", (unsigned long long)done, (unsigned long long)total, status.status);
-    say(line);
+    if (!status_file) say(line);
+    put("run", done, total, 0, status.status, installing, "");
     if (status.error.code) {
       status.error.description[sizeof status.error.description - 1] = 0;
-      return fail((unsigned)status.error.code, status.error.description[0] ? status.error.description : "The install failed.");
+      return failed((unsigned)status.error.code, status.error.description[0] ? status.error.description : "The install failed.", installing);
     }
-    if (!strcmp(status.status, "playable") || !strcmp(status.status, "completed")) { say("ok\n"); return 0; }
+    if (!strcmp(status.status, "playable") || !strcmp(status.status, "completed")) {
+      put("ok", total, total, 0, status.status, installing, "");
+      if (!status_file) say("ok\n");
+      return 0;
+    }
     // Atualização ou DLC sem o jogo instalado: o console aceita e fica em "none" com 0 bytes para sempre.
     // Depois de 60 s assim, desiste para a fila seguir.
     if ((!status.status[0] || !strcmp(status.status, "none")) && !total) {
-      if (++idle >= 60) return fail(0, "The console did not start installing (an update or DLC needs the game installed first).");
+      if (++idle >= 60) return failed(0, "The console did not start installing (an update or DLC needs the game installed first).", installing);
     } else idle = 0;
-    if (!strcmp(status.status, "error")) return fail(0, "The install failed.");
+    if (!strcmp(status.status, "error")) return failed(0, "The install failed.", installing);
   }
+}
+
+#define MAX_ITEMS 32
+
+int main(void) {
+  // Sem o Nimbo do outro lado, escrever no socket daria SIGPIPE e mataria o instalador no meio.
+  signal(SIGPIPE, SIG_IGN);
+  char magic[8], path[1024], name[256];
+  if (!read_line(magic, sizeof magic)) return 1;
+  if (!strcmp(magic, "PKI1")) {
+    if (!read_line(path, sizeof path) || !read_line(name, sizeof name)) return 1;
+    return install_one(path, name);
+  }
+  if (strcmp(magic, "PKI2")) return 1;
+  // Lista: "<n>", depois para cada pacote: caminho, nome, arquivo de status.
+  char count_line[16];
+  if (!read_line(count_line, sizeof count_line)) return 1;
+  int n = atoi(count_line);
+  if (n < 1 || n > MAX_ITEMS) return 1;
+  static char paths[MAX_ITEMS][1024], names[MAX_ITEMS][256], files[MAX_ITEMS][512];
+  for (int i = 0; i < n; ++i)
+    if (!read_line(paths[i], sizeof paths[i]) || !read_line(names[i], sizeof names[i]) || !read_line(files[i], sizeof files[i])) return 1;
+  for (int i = 0; i < n; ++i) { status_file = files[i]; put("wait", 0, 0, 0, "-", "", ""); }
+  say("ready\n");
+  for (int i = 0; i < n; ++i) { status_file = files[i]; install_one(paths[i], names[i]); }
+  return 0;
 }

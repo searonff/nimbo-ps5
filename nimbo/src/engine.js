@@ -1,6 +1,6 @@
 // Motor: fila de downloads (TorBox ou link direto), extração automática e cópias.
 // Um trabalho pesado por vez: o PS5 React recomenda não extrair enquanto baixa.
-import {Archives, Downloads, FileSystem, Notifications, Packages, Power} from '@ps5-react/core';
+import {Archives, Downloads, FileSystem, Notifications, Packages, Payloads, Platform, Power} from '@ps5-react/core';
 import {config, queue, ui, nextId, toast} from './store.js';
 import * as torbox from './torbox.js';
 import {provider} from './debrid/index.js';
@@ -308,6 +308,13 @@ export function jobAction(id, action) {
 export function taskAction(id, action) {
   const task = tasks().find(t => t.id === id);
   if (!task) return;
+  if (action === 'cancel' && ct && ct.kind === 'batch' && ct.ids.includes(id)) {
+    ct.ids = ct.ids.filter(x => x !== id);
+    if (!ct.ids.length) ct = null;
+    endProgress(id);
+    patchTask(id, {state: 'canceled', error: 'Parei de acompanhar; o instalador e o console seguem sozinhos.'});
+    return;
+  }
   if (action === 'cancel' && ct && ct.id === id) { ct.handle.cancel(); return; }
   if (action === 'cancel' && task.state === 'queued') patchTask(id, {state: 'canceled'});
   if (action === 'retry') patchTask(id, {state: 'queued', error: ''});
@@ -597,14 +604,16 @@ function findPkgs(dir, depth = 0) {
   return list.flatMap(e => (e.isDirectory ? (depth < 3 ? findPkgs(`${dir}/${e.name}`, depth + 1) : []) : isPkg(e.name) ? [`${dir}/${e.name}`] : []));
 }
 
-const INSTALL_STATUS = {transferring: 'Copiando para o console', promoting: 'Finalizando', playable: 'Pronto para jogar'};
+const INSTALL_STATUS = {wait: 'Na fila do instalador', starting: 'Começando', checking: 'Conferindo', none: 'Esperando o console',
+  transferring: 'Copiando para o console', promoting: 'Finalizando', playable: 'Pronto para jogar'};
 export const installStatus = s => INSTALL_STATUS[s] || '';
 
 // Erros do pkg-installer chegam como "<motivo> (0x<código>)": o motivo vira texto em português
 // (chave de tradução) e o código vai em errorCode, mostrado ao lado na fila.
 const installCode = m => (/\((0x[0-9a-f]{8})\)/i.exec(m) || [])[1] || '';
 function friendlyInstallError(m) {
-  const msg = /port 9021|did not answer|could not be sent|ECONNREFUSED/i.test(m) ? 'O carregador de payloads (porta 9021) não respondeu. Ative o etaHEN ou o elfldr e tente de novo.'
+  const msg = /pkg-installer\.elf (could not be opened|is missing)/i.test(m) ? 'O instalador do Nimbo não está na pasta do app. Reinstale o Nimbo.'
+    : /port 9021|did not answer|could not be sent|ECONNREFUSED/i.test(m) ? 'O carregador de payloads (porta 9021) não respondeu. Ative o etaHEN ou o elfldr e tente de novo.'
     : /space|ENOSPC/i.test(m) ? 'Sem espaço no console para instalar.'
     : /already/i.test(m) ? 'Este jogo (ou esta versão) já está instalado.'
     : /not a PS4 or PS5 package/i.test(m) ? 'O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).'
@@ -618,6 +627,94 @@ function friendlyInstallError(m) {
   return msg || m;
 }
 const stripPkg = n => String(n).replace(/\.f?pkg$/i, '');
+
+/* ---------- instalação em lista, em segundo plano ----------
+   O Nimbo manda ao carregador (9021) o próprio pkg-installer.elf com a lista de .pkg da fila (jogo,
+   depois atualização, depois DLC). O instalador roda por conta própria e grava o andamento de cada
+   pacote num arquivo em INSTALL_DIR; o Nimbo só lê esses arquivos. Assim fechar o app não para a
+   instalação (antes o instalador morria sem o socket e o console cancelava) e reabrir não reinstala. */
+// Na prévia do PC não há /data: a pasta fica nos dados do app (o carregador falso de tools/ escreve lá).
+const INSTALL_DIR = Platform.OS === 'ps5' ? '/data/nimbo-settings/installs' : `${FileSystem.dataDir}/fake-installs`;
+const statusPath = id => `${INSTALL_DIR}/${id}.txt`;
+let lastPoll = 0;
+
+function readInstallStatus(id) {
+  try {
+    const st = FileSystem.stat(statusPath(id));
+    if (!st) return null;
+    const line = FileSystem.readFile(statusPath(id)).split('\n')[0];
+    const m = /^(\w+) (\d+) (\d+) ([0-9a-f]{8}) ([^|]*)\|([^|]*)\|(.*)$/.exec(line);
+    if (!m) return {state: 'run', at: st.modified};
+    return {state: m[1], done: Number(m[2]), total: Number(m[3]), code: m[4], step: m[5], cid: m[6], reason: m[7], at: st.modified};
+  } catch (_) { return null; }
+}
+
+function startInstallBatch() {
+  const queued = tasks().filter(t => t.state === 'queued' && t.type === 'install')
+    .map((t, k) => [t, k]).sort((a, b) => pkgRank(a[0].name) - pkgRank(b[0].name) || a[1] - b[1]).map(x => x[0]);
+  const items = [];
+  let size = 16;
+  for (const t of queued) {
+    if (!FileSystem.exists(t.src)) { patchTask(t.id, {state: 'error', error: 'O arquivo .pkg não existe mais.'}); continue; }
+    const entry = `${t.src}\n${stripPkg(t.name).replace(/\n/g, ' ')}\n${statusPath(t.id)}\n`;
+    if (items.length >= 32 || size + entry.length > 3900) break;   // o pedido ao carregador vai até 4 KiB
+    items.push([t, entry]); size += entry.length;
+  }
+  if (!items.length) return;
+  try { FileSystem.mkdir(INSTALL_DIR, {recursive: true}); } catch (_) { /* o instalador avisa */ }
+  for (const [t] of items) { try { FileSystem.remove(statusPath(t.id)); } catch (_) { /* não havia */ } }
+  const request = `PKI2\n${items.length}\n${items.map(x => x[1]).join('')}`;
+  log('install', `lista com ${items.length}: ${items.map(([t]) => `#${t.id} ${t.name}`).join(', ')}`);
+  const r = Payloads.send(`${FileSystem.appDir}/pkg-installer.elf`, {port: 9021, request, answer: true});
+  if (!r || !r.ok) {
+    const raw = String((r && r.error) || 'loader');
+    log('install', `carregador recusou a lista: ${raw}`);
+    for (const [t] of items) patchTask(t.id, {state: 'error', error: friendlyInstallError(raw), errorRaw: raw}, {raw: true});
+    return;
+  }
+  const now = Date.now();
+  for (const [t] of items) patchTask(t.id, {state: 'running', written: 0, total: 0, status: 'wait', error: '', batchAt: now});
+  ct = {kind: 'batch', ids: items.map(([t]) => t.id), sentAt: now};
+}
+
+function pollInstallBatch() {
+  const now = Date.now();
+  if (now - lastPoll < 1000) return;
+  lastPoll = now;
+  let newest = 0;
+  const left = [];
+  for (const id of ct.ids) {
+    const task = tasks().find(t => t.id === id);
+    if (!task || task.state !== 'running') continue;
+    const s = readInstallStatus(id);
+    if (!s) { left.push(id); continue; }
+    newest = Math.max(newest, s.at || 0);
+    if (s.state === 'ok') {
+      endProgress(id);
+      patchTask(id, {state: 'done', status: 'playable', result: task.src, finished: now});
+      Notifications.show('Instalação concluída', task.name);
+      toast(`Instalado: ${task.name}`, 'ok');
+    } else if (s.state === 'fail') {
+      endProgress(id);
+      log('install', `#${id} falhou: ${s.reason} (0x${s.code})`);
+      patchTask(id, {state: 'error', error: friendlyInstallError(s.reason || 'The install failed.'), errorCode: s.code !== '00000000' ? `0x${s.code}` : '', errorRaw: s.reason}, {raw: true});
+      Notifications.show('Falha ao instalar', task.name);
+    } else {
+      if (s.state === 'run' && s.step !== task.lastStep) { log('install', `#${id} status=${s.step} ${s.done}/${s.total} ${s.cid}`); patchTask(id, {lastStep: s.step}); }
+      liveProgress('task', id, {written: s.done || 0, total: s.total || 0, status: s.state === 'wait' ? 'wait' : s.step});
+      left.push(id);
+    }
+  }
+  ct.ids = left;
+  if (!left.length) { ct = null; return; }
+  // O instalador regrava o arquivo do pacote atual a cada segundo. 45 s sem nada novo: ele parou
+  // (console reiniciado, carregador fechado). Os que sobraram viram erro, com "Tentar de novo".
+  if (now - Math.max(newest, ct.sentAt) > 45000) {
+    log('install', `instalador sem notícias há 45 s: ${left.map(id => `#${id}`).join(', ')}`);
+    for (const id of left) { endProgress(id); patchTask(id, {state: 'error', error: 'O instalador parou de responder (o console reiniciou?). Tente de novo.'}); }
+    ct = null;
+  }
+}
 
 async function runInstall(task) {
   if (!FileSystem.exists(task.src)) { patchTask(task.id, {state: 'error', error: 'O arquivo .pkg não existe mais.'}); return; }
@@ -695,6 +792,7 @@ function setAwake(on) {
 
 function step() {
   flushProgress();
+  if (ct && ct.kind === 'batch') pollInstallBatch();
   // velocidade
   if (cj) {
     const job = jobs().find(j => j.id === cj.id);
@@ -719,7 +817,8 @@ function step() {
   }
   if (task) {
     setAwake(true);
-    const run = task.type === 'extract' ? runExtract : task.type === 'install' ? runInstall : runCopy;
+    if (task.type === 'install') { startInstallBatch(); return; }
+    const run = task.type === 'extract' ? runExtract : runCopy;
     guard(run(task), p => patchTask(task.id, p), 'task');
     return;
   }
@@ -764,11 +863,17 @@ export function startEngine() {
   queue.set(q => ({
     ...q,
     jobs: q.jobs.map(j => (j.state === 'downloading' ? {...j, state: 'queued'} : j)),
-    // Instalação interrompida não volta sozinha: o console pode ter terminado (ou ainda estar) instalando.
+    // Instalação da lista (batchAt) segue sozinha com o app fechado: volta a ser acompanhada pelos arquivos.
+    // A antiga (sem lista) não volta sozinha: o console pode ter terminado (ou ainda estar) instalando.
     tasks: q.tasks.map(t => (t.state !== 'running' ? t : t.type === 'install'
-      ? {...t, state: 'error', error: 'O app fechou durante a instalação. Confira na tela inicial ou tente de novo.'}
+      ? (t.batchAt ? t : {...t, state: 'error', error: 'O app fechou durante a instalação. Confira na tela inicial ou tente de novo.'})
       : {...t, state: 'queued'})),
   }));
+  const resumed = queue.get().tasks.filter(t => t.state === 'running' && t.type === 'install' && t.batchAt);
+  if (resumed.length) {
+    ct = {kind: 'batch', ids: resumed.map(t => t.id), sentAt: Date.now()};
+    log('install', `acompanhando de novo ${resumed.length} instalação(ões) da lista`);
+  }
   applyRateLimit();
   setInterval(step, 500);
   setInterval(checkWatches, 20000);

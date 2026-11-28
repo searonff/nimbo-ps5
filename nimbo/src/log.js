@@ -1,7 +1,7 @@
 // Registro do app: últimas linhas na memória (lidas pela rota /api/log do servidor do celular)
 // e cópia em arquivo, para diagnosticar falhas sem precisar ver a tela do PS5.
 // Grava em lote a cada 2 s com appendFile (sem sync), para não travar a tela nem a música.
-import {FileSystem, Platform} from '@ps5-react/core';
+import {DeviceInfo, FileSystem, Platform} from '@ps5-react/core';
 
 const MAX_LINES = 2000;
 const DIR = Platform.OS === 'ps5' ? '/data/nimbo-settings' : FileSystem.dataDir;
@@ -30,12 +30,22 @@ function flush() {
   try { FileSystem.mkdir(DIR, {recursive: true}); FileSystem.appendFile(LOG_FILE, text); } catch (_) { /* sem disco: fica só na memória */ }
 }
 
-// Hora UTC "dd HH:MM:SS.mmm" a partir de Date.now(): o QuickJS do SDK não tem objetos Date.
+// "dd/mm HH:MM:SS" na hora do console (fuso pelo DeviceInfo.utcOffset), a partir de Date.now():
+// o QuickJS do SDK não tem objetos Date. Antes era UTC e parecia horário errado.
 const p2 = n => String(n).padStart(2, '0');
+function offsetMin(ms) { try { return DeviceInfo.utcOffset ? DeviceInfo.utcOffset(ms) || 0 : 0; } catch (_) { return 0; } }
 function stamp(ms) {
-  const s = Math.floor(ms / 1000);
-  const day = Math.floor(s / 86400) % 100000;
-  return `${day} ${p2(Math.floor(s / 3600) % 24)}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}.${String(ms % 1000).padStart(3, '0')}Z`;
+  const local = ms + offsetMin(ms) * 60000;
+  const s = Math.floor(local / 1000);
+  // Dias desde 1970 → dia/mês (algoritmo civil de Howard Hinnant).
+  const z = Math.floor(s / 86400) + 719468;
+  const doe = z - Math.floor(z / 146097) * 146097;
+  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+  const mp = Math.floor((5 * doy + 2) / 153);
+  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+  const m = mp < 10 ? mp + 3 : mp - 9;
+  return `${p2(d)}/${p2(m)} ${p2(Math.floor(s / 3600) % 24)}:${p2(Math.floor(s / 60) % 60)}:${p2(s % 60)}`;
 }
 
 export function log(tag, ...args) {

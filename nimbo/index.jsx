@@ -13,7 +13,7 @@ import {Files, Storage} from './src/manage.jsx';
 import {startPhone, phoneInfo} from './src/phone.js';
 import {log, flushLog} from './src/log.js';
 import {drives} from './src/drives.js';
-import {startEngine, jobAction, taskAction, clearFinished, fmt, fmtSpeed, fmtEta, applyRateLimit, friendlyError, enqueueTorbox, defaultOpts, installStatus} from './src/engine.js';
+import {startEngine, jobAction, taskAction, clearFinished, fmt, fmtSpeed, fmtEta, applyRateLimit, friendlyError, enqueueTorbox, defaultOpts, installStatus, dirname} from './src/engine.js';
 import {BackgroundMusic, MUSIC_CREDIT} from './src/music.jsx';
 import {startLightBar, resetLightBar, testLightBar} from './src/lightbar.js';
 import {APP_VERSION, REPO_URL, checkUpdate, installUpdate, updateRunning, installDir, fetchNotes} from './src/update.js';
@@ -114,7 +114,7 @@ function Hero({onOpenCloud, onConnectPhone, onConnect, spot, onOpenItem}) {
           <Text className="font-heavy text-h1 text-cloud" numberOfLines={2}>{name}</Text>
           <View className="flex-row flex-wrap gap-x-6 gap-y-1">
             {isJob ? <Text className="font-heavy text-lead text-sun">{fmtSpeed(speed)}</Text> : null}
-            {eta ? <Text className="font-semi text-lead text-cloud">{t('falta {a}', {a: fmtEta(eta)})}</Text> : null}
+            {eta ? <Text className="font-semi text-lead text-cloud">{/* "falta 1 min", "faltam 11 min" / "faltam 2 h": concorda com o número. */}{t(/^1 /.test(fmtEta(eta)) ? 'falta {a}' : 'faltam {a}', {a: fmtEta(eta)})}</Text> : null}
             {inst && installStatus(task.status) ? <Text className="font-heavy text-lead text-ok">{t(installStatus(task.status))}</Text> : null}
             <Text className="font-semi text-lead text-mist">{isJob ? t('{a} de {b}', {a: fmt(job.written), b: fmt(job.size)}) : (task.total ? t('{a} de {b}', {a: fmt(task.written), b: fmt(task.total)}) : task.written ? t('{a} extraídos', {a: fmt(task.written)}) : t('Lendo o arquivo…'))}</Text>
           </View>
@@ -470,7 +470,7 @@ function PanelHint({glyph, text}) {
 const STATE = {queued: ['Na fila', 'muted'], downloading: ['Baixando', 'warn'], paused: ['Pausado', 'muted'], done: ['Concluído', 'ok'], error: ['Erro', 'bad']};
 const TSTATE = {queued: ['Na fila', 'muted'], running: ['Em andamento', 'run'], done: ['Concluído', 'ok'], error: ['Erro', 'bad'], canceled: ['Cancelado', 'muted']};
 const TTYPE = {extract: 'Extrair', copy: 'Copiar', move: 'Mover', install: 'Instalar'};
-function JobRow({j, speed}) {
+function JobRow({j, speed, goFiles}) {
   const v = j.size ? j.written / j.size : j.state === 'done' ? 1 : 0;
   const [label, tone] = STATE[j.state];
   return (
@@ -488,12 +488,21 @@ function JobRow({j, speed}) {
         {['paused', 'error'].includes(j.state) ? <Button small label={t('Retomar')} onPress={() => jobAction(j.id, 'resume')} /> : null}
         {j.state === 'queued' ? <Button small label={t('Baixar primeiro')} onPress={() => jobAction(j.id, 'first')} /> : null}
         {j.state !== 'done' ? <Button small label={t('Cancelar')} onPress={() => jobAction(j.id, 'cancel')} /> : null}
+        {/* Concluído também precisa de botão: o cursor só anda por eles, e sem nada focável a tela parava de rolar. */}
+        {j.state === 'done' && goFiles ? <Button small label={t('Abrir pasta')} onPress={() => goFiles(dirname(j.path))} /> : null}
+        {j.state === 'done' ? <Button small label={t('Remover')} onPress={() => jobAction(j.id, 'remove')} /> : null}
       </View>
     </View>
   );
 }
 
-function TaskRow({t: tk}) {
+// Pasta para abrir no Arquivos: onde ficou o resultado (pasta extraída, cópia) ou onde está o .pkg.
+function taskFolder(tk) {
+  const r = tk.type === 'install' ? tk.src : tk.result || tk.dest || tk.src;
+  try { const st = FileSystem.stat(r); if (st && st.isDirectory) return r; } catch (_) { /* some */ }
+  return dirname(r);
+}
+function TaskRow({t: tk, goFiles}) {
   const [label, tone] = TSTATE[tk.state];
   const v = tk.state === 'done' ? 1 : tk.total ? tk.written / tk.total : 0;
   return (
@@ -508,13 +517,14 @@ function TaskRow({t: tk}) {
         <View className="flex-1"><Text className="font-semi text-cap text-mist" numberOfLines={1}>{t((tk.error && (tk.type === 'install' ? tk.error : friendlyError(tk.error))) || (tk.type === 'install' && tk.state === 'running' && installStatus(tk.status)) || tk.result || tk.dest)}{tk.error && tk.errorCode ? ` (${tk.errorCode})` : ''}</Text></View>
         {tk.state === 'running' || tk.state === 'queued' ? <Button small label={t(tk.type === 'install' && tk.state === 'running' ? 'Parar de acompanhar' : 'Cancelar')} onPress={() => taskAction(tk.id, 'cancel')} /> : null}
         {tk.state === 'error' ? <Button small label={t('Tentar de novo')} onPress={() => taskAction(tk.id, 'retry')} /> : null}
-        {tk.state === 'error' ? <Button small label={t('Remover')} onPress={() => taskAction(tk.id, 'remove')} /> : null}
+        {tk.state === 'done' && goFiles ? <Button small label={t('Abrir pasta')} onPress={() => goFiles(taskFolder(tk))} /> : null}
+        {tk.state === 'error' || tk.state === 'done' || tk.state === 'canceled' ? <Button small label={t('Remover')} onPress={() => taskAction(tk.id, 'remove')} /> : null}
       </View>
     </View>
   );
 }
 
-function Downloads() {
+function Downloads({goFiles}) {
   const q = useStore(queue);
   const speed = useStore(ui, s => s.speed);
   const active = q.jobs.filter(j => j.state !== 'done' && j.state !== 'error');
@@ -535,22 +545,22 @@ function Downloads() {
               <Button small primary label={t('Tentar todos de novo')} onPress={retryAll} />
               <Button small label={t('Limpar falhas')} onPress={clearFailed} />
             </View>
-            {badJobs.map(j => <JobRow key={j.id} j={j} />)}
-            {badTasks.map(t => <TaskRow key={t.id} t={t} />)}
+            {badJobs.map(j => <JobRow key={j.id} j={j} goFiles={goFiles} />)}
+            {badTasks.map(t => <TaskRow key={t.id} t={t} goFiles={goFiles} />)}
           </View>
         ) : null}
         <View className="flex-row items-center justify-between">
           <Text className="font-heavy text-h2 text-cloud">{t('Baixando')}</Text>
           <Button small label={t('Limpar concluídos')} onPress={clearFinished} />
         </View>
-        {active.length ? active.map(j => <JobRow key={j.id} j={j} speed={speed} />) :
+        {active.length ? active.map(j => <JobRow key={j.id} j={j} speed={speed} goFiles={goFiles} />) :
           <Text className="font-semi text-body text-mist">{t('Nada baixando agora.')}</Text>}
         {q.watches.length ? <Text className="font-semi text-body text-sky">{t(`Aguardando ficar pronto na nuvem: ${q.watches.map(w => w.name).join(', ')}`)}</Text> : null}
         <Text className="font-heavy text-h2 text-cloud mt-4">{t('Extraindo e copiando')}</Text>
-        {q.tasks.some(t => t.state !== 'error') ? q.tasks.filter(t => t.state !== 'error').reverse().map(t => <TaskRow key={t.id} t={t} />) :
+        {q.tasks.some(t => t.state !== 'error') ? q.tasks.filter(t => t.state !== 'error').reverse().map(t => <TaskRow key={t.id} t={t} goFiles={goFiles} />) :
           <Text className="font-semi text-body text-mist">{t('Nenhuma tarefa.')}</Text>}
         {done.length ? <Text className="font-heavy text-h2 text-cloud mt-4">{t('Concluídos')}</Text> : null}
-        {done.map(j => <JobRow key={j.id} j={j} />)}
+        {done.map(j => <JobRow key={j.id} j={j} goFiles={goFiles} />)}
       </View>
     </ScrollView>
   );
@@ -979,7 +989,7 @@ function App() {
           <Screens key={screensKey} preload active={shownTab} variants={dir > 0 ? SLIDE_RIGHT : SLIDE_LEFT} focusKey="content" onBack={() => { focus(`tab:${TABS[tab][0]}`); return true; }}>
             <Screen id={0}><LiveMark id={0} /><Guard><Home openItem={openItem} goCloud={() => goTab(1)} goDownloads={() => goTab(2)} connectPhone={() => setSheet({type: 'phone'})} openConnect={openConnect} /></Guard></Screen>
             <Screen id={1}><LiveMark id={1} /><Guard><Cloud openItem={openItem} openConnect={openConnect} /></Guard></Screen>
-            <Screen id={2}><LiveMark id={2} /><Guard><Downloads /></Guard></Screen>
+            <Screen id={2}><LiveMark id={2} /><Guard><Downloads goFiles={p => { ui.set({filesOpen: p}); goTab(3); }} /></Guard></Screen>
             <Screen id={3}><LiveMark id={3} /><Guard><Files pickFolder={pickFolder} confirm={confirm} /></Guard></Screen>
             <Screen id={4}><LiveMark id={4} /><Guard><Storage confirm={confirm} /></Guard></Screen>
             <Screen id={5}><LiveMark id={5} /><Guard><Settings openConnect={openConnect} pickFolder={pickFolder} confirm={confirm} openLang={() => setSheet({type: 'lang'})} openPasswords={() => setSheet({type: 'passwords'})} /></Guard></Screen>

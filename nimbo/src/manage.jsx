@@ -178,6 +178,9 @@ export function Files({pickFolder, confirm}) {
     // Primeira linha por índice: na lista virtual ela pode não estar montada ainda.
     setTimeout(() => { if (!entries.length || !(listRef.current && listRef.current.focusIndex(0))) focus(entries.length ? 'frow:0' : 'files-up'); }, 0);
   }, [path]);
+  // Outra tela pediu uma pasta (Downloads > Abrir pasta): abre e limpa o pedido.
+  const want = useStore(ui, x => x.filesOpen || '');
+  useEffect(() => { if (want) { ui.set({filesOpen: ''}); if (FileSystem.exists(want)) openDir(want); } }, [want]);
   const tasks = useStore(queue, q => q.tasks);
   const fsTick = useStore(ui, x => x.fsTick || 0);
   useEffect(() => setTick(n => n + 1), [tasks.length, fsTick]);
