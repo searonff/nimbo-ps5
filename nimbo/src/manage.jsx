@@ -265,25 +265,26 @@ export function Files({pickFolder, confirm}) {
               <View className="flex-1 min-w-0"><Text className="font-semi text-body text-cloud" numberOfLines={1}>{t(label)}</Text></View>
             </View>
           ))}
+          {/* Ações da pasta: no trilho, para o caminho ter a linha de cima inteira. */}
+          <View className="gap-2 mt-4">
+              {up ? <Button small focusKey="files-up" label={t('Voltar uma pasta')} onPress={() => openDir(up)} /> : null}
+              <Button small label={t(`Ordem: ${SORTS.find(x => x[0] === sort)[1]}`)} onPress={() => config.set({filesSort: SORTS[(SORTS.findIndex(x => x[0] === sort) + 1) % SORTS.length][0]})} />
+              <Button small focusKey="files-select" label={selMode ? 'Sair da seleção' : 'Selecionar'} onPress={() => { if (selMode) clearSel(); else { enterSel(); if (entries.length) setTimeout(() => { if (!(listRef.current && listRef.current.focusIndex(0))) focus('frow:0'); }, 0); } }} />
+              <Button small label={t('Nova pasta')} onPress={async () => {
+                const r = await Keyboard.open({title: t('Nome da nova pasta'), maxLength: 80, type: 'basic'});
+                if (r.status === 'done' && r.text.trim()) { FileSystem.mkdir(`${path}/${r.text.trim().replace(/[/\\<>:"|?*]/g, '_')}`, {recursive: true}); refresh(); }
+              }} />
+          </View>
         </View>
         {/* Lista: caminho em trilha, filtros sempre à vista e linhas de largura total em colunas. */}
         <View className="gap-3" style={{width: LIST_W}}>
-          <View className="flex-row items-center gap-2 h-[57px]">
-            <View className="flex-1 min-w-0 flex-row items-center gap-2 overflow-hidden">
-              {crumbs.map((c, k) => (
-                <View key={k} className="flex-row items-center gap-2 shrink min-w-0">
-                  {k ? <Text className="font-heavy text-lead text-rim">/</Text> : null}
-                  <Text className={k === crumbs.length - 1 ? 'font-heavy text-lead text-cloud' : 'font-semi text-lead text-mist'} numberOfLines={1}>{c}</Text>
-                </View>
-              ))}
+          <View className="flex-row items-center gap-2 h-[44px]">
+            {/* Caminho: unidade (e "…" se houver pastas no meio) + a pasta atual, que é a única que corta.
+                Com um pedaço por pasta, nomes compridos encolhiam e se desenhavam uns por cima dos outros. */}
+            <View className="flex-1 min-w-0 flex-row items-center gap-2">
+              <Text className="font-semi text-lead text-mist">{crumbs.length > 1 ? `${crumbs[0]}${crumbs.length > 2 ? ' / …' : ''} /` : crumbs[0]}</Text>
+              {crumbs.length > 1 ? <View className="flex-1 min-w-0"><Text className="font-heavy text-lead text-cloud" numberOfLines={1}>{crumbs[crumbs.length - 1]}</Text></View> : null}
             </View>
-            {up ? <Button small focusKey="files-up" label={t('Voltar uma pasta')} onPress={() => openDir(up)} /> : null}
-            <Button small label={t(`Ordem: ${SORTS.find(x => x[0] === sort)[1]}`)} onPress={() => config.set({filesSort: SORTS[(SORTS.findIndex(x => x[0] === sort) + 1) % SORTS.length][0]})} />
-            <Button small focusKey="files-select" label={selMode ? 'Sair da seleção' : 'Selecionar'} onPress={() => { if (selMode) clearSel(); else { enterSel(); if (entries.length) setTimeout(() => { if (!(listRef.current && listRef.current.focusIndex(0))) focus('frow:0'); }, 0); } }} />
-            <Button small label={t('Nova pasta')} onPress={async () => {
-              const r = await Keyboard.open({title: t('Nome da nova pasta'), maxLength: 80, type: 'basic'});
-              if (r.status === 'done' && r.text.trim()) { FileSystem.mkdir(`${path}/${r.text.trim().replace(/[/\\<>:"|?*]/g, '_')}`, {recursive: true}); refresh(); }
-            }} />
           </View>
           <View className="flex-row items-center gap-2">
             {SHOW.map(([id, label]) => (
