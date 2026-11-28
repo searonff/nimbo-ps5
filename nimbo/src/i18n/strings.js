@@ -572,7 +572,8 @@ export default {
 "{s} em {n} arquivo": "{s} in {n} file",
 "{s} em {n} arquivos": "{s} in {n} files",
 "{n} item": "{n} item",
-"{n} itens": "{n} items"
+"{n} itens": "{n} items",
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "The console didn't start installing. An update or DLC needs the game installed first."
 },
 "es": {
 "Painel": "Inicio",
@@ -1146,7 +1147,8 @@ export default {
 "{s} em {n} arquivo": "{s} en {n} archivo",
 "{s} em {n} arquivos": "{s} en {n} archivos",
 "{n} item": "{n} elemento",
-"{n} itens": "{n} elementos"
+"{n} itens": "{n} elementos",
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La consola no empezó a instalar. Una actualización o DLC necesita el juego instalado antes."
 },
 "fr": {
 "Painel": "Accueil",
@@ -1720,7 +1722,8 @@ export default {
 "{s} em {n} arquivo": "{s} en {n} fichier",
 "{s} em {n} arquivos": "{s} en {n} fichiers",
 "{n} item": "{n} élément",
-"{n} itens": "{n} éléments"
+"{n} itens": "{n} éléments",
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La console n'a pas commencé l'installation. Une mise à jour ou un DLC exige que le jeu soit installé avant."
 },
 "de": {
 "Painel": "Start",
@@ -2294,7 +2297,8 @@ export default {
 "{s} em {n} arquivo": "{s} in {n} Datei",
 "{s} em {n} arquivos": "{s} in {n} Dateien",
 "{n} item": "{n} Element",
-"{n} itens": "{n} Elemente"
+"{n} itens": "{n} Elemente",
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "Die Konsole hat nicht mit der Installation begonnen. Update oder DLC brauchen zuerst das installierte Spiel."
 },
 "it": {
 "Painel": "Home",
@@ -2868,6 +2872,7 @@ export default {
 "{s} em {n} arquivo": "{s} in {n} file",
 "{s} em {n} arquivos": "{s} in {n} file",
 "{n} item": "{n} elemento",
-"{n} itens": "{n} elementi"
+"{n} itens": "{n} elementi",
+"O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.": "La console non ha iniziato l'installazione. Aggiornamento o DLC richiedono prima il gioco installato."
 }
 };

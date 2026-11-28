@@ -5,7 +5,7 @@ import {Bar, Button, Pill, ButtonGlyph, TypeGlyph, TYPE_COLOR, tint} from './ui.
 import {Sheet} from './sheets.jsx';
 import {drives, fsBusy, removeSafely} from './drives.js';
 import {config, queue, toast, ui, useStore} from './store.js';
-import {archiveKind, enqueueCopy, enqueueExtract, enqueueInstall, isPkg, defaultOpts, flattenInto, fmt, firstVolume, stripArchive, basename, dirname, resolveExtractDest} from './engine.js';
+import {archiveKind, enqueueCopy, enqueueExtract, enqueueInstall, isPkg, pkgRank, defaultOpts, flattenInto, fmt, firstVolume, stripArchive, basename, dirname, resolveExtractDest} from './engine.js';
 import {t, tn, lang, fmtDate} from './i18n.js';
 
 // Enquanto uma exclusão prende o disco, mostra a última listagem em vez de ler de novo.
@@ -332,7 +332,7 @@ export function Files({pickFolder, confirm}) {
           <View className="gap-2">
             {picked.some(e => !e.isDirectory && isPkg(e.name)) ? <Button primary label={t('Instalar ({n} .pkg)', {n: picked.filter(e => !e.isDirectory && isPkg(e.name)).length})} onPress={() => {
               setActions(false);
-              const n = picked.filter(e => !e.isDirectory && isPkg(e.name)).filter(e => enqueueInstall(e.full)).length;
+              const n = picked.filter(e => !e.isDirectory && isPkg(e.name)).sort((a, b) => pkgRank(a.name) - pkgRank(b.name)).filter(e => enqueueInstall(e.full)).length;
               toast(n ? t('Instalação na fila (veja em Downloads)') : t('Já está na fila'), n ? 'ok' : 'info'); clearSel();
             }} /> : null}
             {pickedArchives.length ? <Button primary label={t('Extrair')} onPress={() => { setActions(false); batchExtract(); }} /> : null}

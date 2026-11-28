@@ -209,6 +209,19 @@ export function enqueueExtract(first, {deleteArchive, auto, flatten, extractDest
 // Instalação de .pkg pelo serviço do console (Packages.install manda um payload ao carregador
 // da porta 9021: etaHEN, ou o elfldr que o onionHEN pede). Uma por vez, na vaga de disco.
 export const isPkg = name => /\.f?pkg$/i.test(String(name));
+// Papel do pacote pelo nome (o app não lê binário): 0 jogo, 1 atualização, 2 DLC.
+// v1.00 / v01.00 é a versão do jogo base, não atualização.
+export function pkgRank(name) {
+  const n = String(name).replace(/[_.\-]+/g, ' ');
+  if (/\b(dlc|addons?|add ons?|addcont|season pass)\b/i.test(n) || /\[addon\]/i.test(String(name))) return 2;
+  if (/\b(update|upd|patch|ud)\b/i.test(n)) return 1;
+  const a = /\bA(\d{4}) V\d{4}\b/i.exec(n);   // sufixo de versão das cenas: A0100 = jogo, A0105 = patch
+  if (a) return a[1] === '0100' ? 0 : 1;
+  const v = /v ?0?(\d{1,2}) (\d{2,3})\b/i.exec(n);   // "v1.07", "Sonv_1.07"; v1.00 / v1.000 = jogo
+  if (v && !(Number(v[1]) === 1 && Number(v[2]) === 0)) return 1;
+  return 0;
+}
+export const byPkgRank = (a, b) => pkgRank(a) - pkgRank(b);
 export function enqueueInstall(path, {auto} = {}) {
   if (tasks().some(t => t.type === 'install' && t.src === path && ['queued', 'running'].includes(t.state))) return false;
   const id = nextId();   // fora do queue.set: lá dentro o contador novo era sobrescrito pelo q antigo
@@ -558,7 +571,7 @@ async function runExtract(task) {
       patchTask(task.id, {state: 'done', result, pkgs, finished: Date.now()});
       Notifications.show('Extração concluída', basename(dest));
       toast(task.pkgOnly && pkgs.length ? `Extraído: ${pkgs.length} .pkg em ${task.dest}` : `Extraído: ${basename(dest)}`, 'ok');
-      if (task.install) for (const p of pkgs) enqueueInstall(p, {auto: true});
+      if (task.install) for (const p of pkgs.slice().sort((a, b) => pkgRank(basename(a)) - pkgRank(basename(b)))) enqueueInstall(p, {auto: true});
       return;
     } catch (error) {
       unsub(); endProgress(task.id); ct = null;
@@ -598,6 +611,7 @@ function friendlyInstallError(m) {
     : /path is not allowed/i.test(m) ? 'O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.'
     : /could not be opened/i.test(m) ? 'Não consegui abrir o .pkg.'
     : /refused the package/i.test(m) ? 'O console recusou o pacote (PKG fake precisa do kstuff ativo).'
+    : /did not start installing/i.test(m) ? 'O console não começou a instalar. Atualização ou DLC precisa do jogo instalado antes.'
     : /stopped answering/i.test(m) ? 'O instalador parou de responder. Confira em Downloads do PS5.'
     : /preview|desktop|not supported/i.test(m) ? 'A instalação só funciona no PS5.'
     : '';
@@ -696,7 +710,13 @@ function step() {
   if (held || fsBusy()) return;   // disco preso numa exclusão (ou o app se atualizando): começa depois
   // Uma coisa por vez. O SDK pede para não extrair durante download: o limite de memória do
   // descompactador (64 MiB) supõe que nada grande roda junto.
-  const task = tasks().find(t => t.state === 'queued');
+  let task = tasks().find(t => t.state === 'queued');
+  // Entre as instalações na fila, jogo antes de atualização e de DLC (que dependem dele): sem o
+  // jogo instalado, o console aceita o patch e fica parado em "none" para sempre.
+  if (task && task.type === 'install') {
+    task = tasks().filter(t => t.state === 'queued' && t.type === 'install')
+      .reduce((best, t) => (pkgRank(t.name) < pkgRank(best.name) ? t : best), task);
+  }
   if (task) {
     setAwake(true);
     const run = task.type === 'extract' ? runExtract : task.type === 'install' ? runInstall : runCopy;

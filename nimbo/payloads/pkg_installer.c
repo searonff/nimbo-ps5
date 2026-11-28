@@ -186,7 +186,7 @@ int main(void) {
 
   // O console instala em segundo plano; o status diz a etapa até ficar jogável. Status ilegível
   // depois de todos os bytes copiados = instalação terminou e saiu da fila.
-  int unreadable = 0;
+  int unreadable = 0, idle = 0;
   uint64_t done = 0, total = 0;
   for (;;) {
     sleep(1);
@@ -209,6 +209,11 @@ int main(void) {
       return fail((unsigned)status.error.code, status.error.description[0] ? status.error.description : "The install failed.");
     }
     if (!strcmp(status.status, "playable") || !strcmp(status.status, "completed")) { say("ok\n"); return 0; }
+    // Atualização ou DLC sem o jogo instalado: o console aceita e fica em "none" com 0 bytes para sempre.
+    // Depois de 60 s assim, desiste para a fila seguir.
+    if ((!status.status[0] || !strcmp(status.status, "none")) && !total) {
+      if (++idle >= 60) return fail(0, "The console did not start installing (an update or DLC needs the game installed first).");
+    } else idle = 0;
     if (!strcmp(status.status, "error")) return fail(0, "The install failed.");
   }
 }
