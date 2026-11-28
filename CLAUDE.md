@@ -10,7 +10,8 @@ App homebrew para PS5 (etaHEN + ShadowMount+), feito com **PS5 React** (React so
 - Ambiente: WSL 2 com **Ubuntu-24.04** (`wsl -d Ubuntu-24.04`). O SDK fica clonado em `~/ps5-react` dentro do WSL (não em `/mnt/c`: muito lento).
 - Prévia no PC: `CC=clang CXX=clang++ python3 tools/cli.py preview --app-dir /mnt/c/Users/felip/nimbo-ps5/nimbo` (setas = direcional, Enter = ✕, Backspace = ○).
 - **Testes visuais (Claude): use `tools/prev.sh`**, não o `cli.py preview`. Ex.: `wsl -d Ubuntu-24.04 -- bash /mnt/c/Users/felip/nimbo-ps5/tools/prev.sh up + focus tab:settings + shot ajustes` (rodar pelo PowerShell; pelo Git Bash o caminho vira `C:/Program Files/Git/mnt/...`). Só JS mudou: ~6 s (gera só o `app.bundle.js` e reabre o binário); fonte/tamanho de fonte/imagem/som: compilação completa sozinha (~1 min). Prints em `.preview/NOME.png`. `go "down,confirm,wait:500"` espera os passos; `snap` lista os focusKeys. Comandos em `tools/prev.py`.
-- Pacote do PS5: `python3 tools/cli.py build --app-dir ...` gera `dist/PPSA48921`.
+- Pacote do PS5: `wsl -d Ubuntu-24.04 -- bash /mnt/c/Users/felip/nimbo-ps5/tools/release.sh X.Y.Z` (~20 s; `--full` ignora caches) gera `dist/NimboDownloader-PS5-vX.Y.Z.zip`. Usa `tools/build_fast.py`, que envolve o `build_ps5.py` do SDK: pula o bake de assets quando nada mudou (carimbo da prévia), comandos determinísticos e sha256 já conferidos. O `cli.py build` original leva ~64 s.
+- **Fechar o WSL ao terminar** (`wsl --terminate Ubuntu-24.04`): pedido do usuário.
 - `tools/build_ps5.py` do SDK foi modificado localmente: cache de `.o` por hash (fonte + comando) e compilação em paralelo. Original em `~/build_ps5.py.orig`; reaplicar com `python3 /mnt/c/Users/felip/nimbo-ps5/tools/patch_build.py tools/build_ps5.py`. Após `git pull` no SDK, apagar `~/ps5-react/.build/nimbo/obj` (o cache não segue headers) e reaplicar o patch.
 - Checagem rápida de sintaxe sem o SDK: `npx esbuild@0.24.0 <arquivo> --loader:.js=jsx`.
 
@@ -36,7 +37,7 @@ O texto em português é a chave. Edite `tools/i18n.tsv` (pt, en, es, fr, de, it
 ## Publicar versão
 
 1. `APP_VERSION` em `nimbo/src/update.js` e `version` em `nimbo/app.json` (`2.2.3` → `02.230.000`).
-2. Compilar e zipar com a pasta `PPSA48921` dentro; o nome do zip precisa conter "PS5" (ex.: `NimboDownloader-PS5-v2.2.3.zip`).
+2. Compilar e zipar com `tools/release.sh X.Y.Z` (pasta `PPSA48921` dentro; o nome do zip precisa conter "PS5").
 3. Release no GitHub `searonff/nimbo-ps5` com tag `vX.Y.Z` e o zip anexado. O texto da release aparece no app como "Novidades".
 
 **Sempre, a cada release** (pedido do usuário):
