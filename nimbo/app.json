@@ -2,7 +2,7 @@
   "titleId": "PPSA48921",
   "contentId": "UP9000-PPSA48921_00-NIMBOPS500000000",
   "name": "Nimbo Downloader",
-  "version": "02.310.000",
+  "version": "02.320.000",
   "render": {
     "width": 1920,
     "height": 1080
@@ -14,5 +14,15 @@
   "refreshRate": 60,
   "timeoutSeconds": 0,
   "networking": true,
-  "filesystemAccess": "console"
+  "filesystemAccess": "console",
+  "payloads": [
+    {
+      "source": "payloads/pkg_installer.c",
+      "name": "pkg-installer.elf",
+      "libs": [
+        "-lkernel_sys",
+        "-lSceUserService"
+      ]
+    }
+  ]
 }

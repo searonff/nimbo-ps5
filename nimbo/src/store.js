@@ -87,11 +87,28 @@ export const queue = createStore('queue.json', {jobs: [], tasks: [], watches: []
 // estado volátil da interface (não persiste)
 export const ui = createStore(null, {cloud: null, cloudError: '', toast: null, speed: 0});
 
+// Número novo para a fila. Chamar FORA de queue.set(q => ...): lá dentro o nextId gravado aqui é
+// sobrescrito pelo q antigo. Nunca devolve um número já usado por algum item.
 export function nextId() {
-  const id = queue.get().nextId;
+  const q = queue.get();
+  let id = q.nextId || 1;
+  for (const x of q.jobs) if (x.id >= id) id = x.id + 1;
+  for (const x of q.tasks) if (x.id >= id) id = x.id + 1;
   queue.set({nextId: id + 1});
   return id;
 }
+
+// Versões até a 2.3.1 repetiam números (o contador não andava): renumera os repetidos ao abrir,
+// senão mexer em um item mexia no outro.
+(function fixIds() {
+  const q = queue.get();
+  const seen = new Set();
+  let next = Math.max(q.nextId || 1, ...q.jobs.map(x => x.id + 1), ...q.tasks.map(x => x.id + 1));
+  let changed = false;
+  const fix = x => { if (!seen.has(x.id)) { seen.add(x.id); return x; } changed = true; return {...x, id: next++}; };
+  const jobs = q.jobs.map(fix), tasks = q.tasks.map(fix);
+  if (changed || next !== q.nextId) queue.set({jobs, tasks, nextId: next});
+})();
 
 export function toast(text, kind = 'info') {
   ui.set({toast: {text, kind, at: Date.now()}});

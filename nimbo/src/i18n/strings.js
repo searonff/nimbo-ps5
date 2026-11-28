@@ -538,7 +538,9 @@ export default {
 "O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "The .pkg must be in /data, /mnt/usb or /mnt/ext.",
 "Não consegui abrir o .pkg.": "Could not open the .pkg.",
 "O console recusou o pacote (PKG fake precisa do kstuff ativo).": "The console refused the package (fake PKGs need kstuff running).",
-"O instalador parou de responder. Confira em Downloads do PS5.": "The installer stopped responding. Check the PS5 Downloads."
+"O instalador parou de responder. Confira em Downloads do PS5.": "The installer stopped responding. Check the PS5 Downloads.",
+"Só .pkg (com subpastas)": "Only .pkg (with subfolders)",
+"Nenhum .pkg nesta pasta nem nas subpastas.": "No .pkg in this folder or its subfolders."
 },
 "es": {
 "Painel": "Inicio",
@@ -1078,7 +1080,9 @@ export default {
 "O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "El .pkg debe estar en /data, /mnt/usb o /mnt/ext.",
 "Não consegui abrir o .pkg.": "No pude abrir el .pkg.",
 "O console recusou o pacote (PKG fake precisa do kstuff ativo).": "La consola rechazó el paquete (los PKG fake necesitan kstuff activo).",
-"O instalador parou de responder. Confira em Downloads do PS5.": "El instalador dejó de responder. Revisa Descargas de la PS5."
+"O instalador parou de responder. Confira em Downloads do PS5.": "El instalador dejó de responder. Revisa Descargas de la PS5.",
+"Só .pkg (com subpastas)": "Solo .pkg (con subcarpetas)",
+"Nenhum .pkg nesta pasta nem nas subpastas.": "Ningún .pkg en esta carpeta ni en sus subcarpetas."
 },
 "fr": {
 "Painel": "Accueil",
@@ -1618,7 +1622,9 @@ export default {
 "O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "Le .pkg doit être dans /data, /mnt/usb ou /mnt/ext.",
 "Não consegui abrir o .pkg.": "Impossible d'ouvrir le .pkg.",
 "O console recusou o pacote (PKG fake precisa do kstuff ativo).": "La console a refusé le paquet (les PKG fake exigent kstuff actif).",
-"O instalador parou de responder. Confira em Downloads do PS5.": "L'installateur ne répond plus. Vérifiez les Téléchargements de la PS5."
+"O instalador parou de responder. Confira em Downloads do PS5.": "L'installateur ne répond plus. Vérifiez les Téléchargements de la PS5.",
+"Só .pkg (com subpastas)": "Seulement .pkg (avec sous-dossiers)",
+"Nenhum .pkg nesta pasta nem nas subpastas.": "Aucun .pkg dans ce dossier ni ses sous-dossiers."
 },
 "de": {
 "Painel": "Start",
@@ -2158,7 +2164,9 @@ export default {
 "O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "Die .pkg muss in /data, /mnt/usb oder /mnt/ext liegen.",
 "Não consegui abrir o .pkg.": "Die .pkg ließ sich nicht öffnen.",
 "O console recusou o pacote (PKG fake precisa do kstuff ativo).": "Die Konsole hat das Paket abgelehnt (Fake-PKGs brauchen aktives kstuff).",
-"O instalador parou de responder. Confira em Downloads do PS5.": "Der Installer antwortet nicht mehr. Schau in die Downloads der PS5."
+"O instalador parou de responder. Confira em Downloads do PS5.": "Der Installer antwortet nicht mehr. Schau in die Downloads der PS5.",
+"Só .pkg (com subpastas)": "Nur .pkg (mit Unterordnern)",
+"Nenhum .pkg nesta pasta nem nas subpastas.": "Keine .pkg in diesem Ordner oder seinen Unterordnern."
 },
 "it": {
 "Painel": "Home",
@@ -2698,6 +2706,8 @@ export default {
 "O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "Il .pkg deve trovarsi in /data, /mnt/usb o /mnt/ext.",
 "Não consegui abrir o .pkg.": "Impossibile aprire il .pkg.",
 "O console recusou o pacote (PKG fake precisa do kstuff ativo).": "La console ha rifiutato il pacchetto (i PKG fake richiedono kstuff attivo).",
-"O instalador parou de responder. Confira em Downloads do PS5.": "L'installer non risponde più. Controlla i Download della PS5."
+"O instalador parou de responder. Confira em Downloads do PS5.": "L'installer non risponde più. Controlla i Download della PS5.",
+"Só .pkg (com subpastas)": "Solo .pkg (con sottocartelle)",
+"Nenhum .pkg nesta pasta nem nas subpastas.": "Nessun .pkg in questa cartella o nelle sottocartelle."
 }
 };

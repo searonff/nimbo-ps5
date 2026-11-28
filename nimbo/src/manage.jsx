@@ -24,8 +24,31 @@ function list(path, sort = 'name') {
 }
 const SORTS = [['name', 'Nome'], ['date', 'Mais novos'], ['size', 'Maiores']];
 // Filtro por tipo (usa as mesmas categorias do Armazenamento). Pastas aparecem em "Todos" e "Pastas".
-const SHOW = [['all', 'Todos'], ['dir', 'Pastas'], ['video', 'Vídeos'], ['archive', 'Compactados'],
+const SHOW = [['all', 'Todos'], ['pkg', 'Só .pkg (com subpastas)'], ['dir', 'Pastas'], ['video', 'Vídeos'], ['archive', 'Compactados'],
   ['package', 'Pacotes e imagens'], ['audio', 'Áudio'], ['image', 'Imagens'], ['other', 'Outros']];
+// "Só .pkg": procura em subpastas também (até 5 níveis, no máximo 3000 pastas). O nome do item
+// vira o caminho relativo (ex.: "Jogo/original/x.pkg"), então `${path}/${e.name}` continua valendo.
+const pkgCache = {key: '', list: []};
+function listPkgs(path, sort, tick) {
+  const key = `${path}|${sort}|${tick}`;
+  if (pkgCache.key === key || fsBusy()) return pkgCache.list;
+  const out = [];
+  let dirs = 0;
+  const walk = (dir, rel, depth) => {
+    if (++dirs > 3000) return;
+    let items = [];
+    try { items = FileSystem.readDir(dir); } catch (_) { return; }
+    for (const e of items) {
+      if (e.name.startsWith('.')) continue;
+      if (e.isDirectory) { if (depth < 5) walk(`${dir}/${e.name}`, `${rel}${e.name}/`, depth + 1); }
+      else if (isPkg(e.name)) out.push({...e, name: rel + e.name});
+    }
+  };
+  walk(path, '', 0);
+  const by = {size: (a, b) => (b.size || 0) - (a.size || 0), date: (a, b) => (b.modified || 0) - (a.modified || 0)}[sort] || ((a, b) => a.name.localeCompare(b.name));
+  pkgCache.key = key; pkgCache.list = out.sort(by);
+  return pkgCache.list;
+}
 function shows(e, f) { return f === 'all' || (f === 'dir' ? e.isDirectory : !e.isDirectory && category(e.name) === f); }
 
 function TypeIcon({entry}) {
@@ -96,16 +119,12 @@ export function Files({pickFolder, confirm}) {
   const fsTick = useStore(ui, x => x.fsTick || 0);
   useEffect(() => setTick(n => n + 1), [tasks.length, fsTick]);
   const listed = list(path, sort) || [];
-  const entries = show === 'all' ? listed : listed.filter(e => shows(e, show));
+  const entries = show === 'all' ? listed : show === 'pkg' ? listPkgs(path, sort, tick) : listed.filter(e => shows(e, show));
   const drive = all.filter(d => path === d.path || path.startsWith(`${d.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
   const up = drive && path !== drive.path ? dirname(path) : null;
   useEffect(() => { ui.set({filesUp: !!up}); }, [up]);
   const refresh = () => setTick(t => t + 1);
-  const rename = async e => {
-    const r = await Keyboard.open({title: t('Novo nome'), text: e.name, maxLength: 200, type: 'basic'});
-    if (r.status !== 'done' || !r.text || r.text === e.name) return;
-    try { FileSystem.rename(`${path}/${e.name}`, `${path}/${r.text.replace(/[/\\<>:"|?*]/g, '_')}`); refresh(); } catch (err) { toast(String(err.message || err), 'bad'); }
-  };
+  const rename = e => renameAt(`${path}/${e.name}`);   // no filtro .pkg o nome tem subpastas
   const renameAt = async full => {
     const name = basename(full);
     const r = await Keyboard.open({title: t('Novo nome'), text: name, maxLength: 200, type: 'basic'});
@@ -182,7 +201,7 @@ export function Files({pickFolder, confirm}) {
       </View>
       <ScrollView className="flex-1">
         <View className="gap-1 pb-24">
-          {!entries.length ? <Text className="font-semi text-body text-mist">{listed.length ? t('Nada deste tipo nesta pasta.') : t('Pasta vazia.')}</Text> : null}
+          {!entries.length ? <Text className="font-semi text-body text-mist">{listed.length ? t(show === 'pkg' ? 'Nenhum .pkg nesta pasta nem nas subpastas.' : 'Nada deste tipo nesta pasta.') : t('Pasta vazia.')}</Text> : null}
           {/* VirtualList: só as linhas perto da tela ficam montadas. O renderizador desenha no máximo
               128 <Svg> ao mesmo tempo; com uma linha por arquivo, os ícones sumiam no meio da lista. */}
           <VirtualList ref={listRef} data={entries} keyExtractor={e => e.name} itemHeight={54} rowGap={4} renderItem={({item: e, index: i}) => {

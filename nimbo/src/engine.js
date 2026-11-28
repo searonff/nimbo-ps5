@@ -172,16 +172,18 @@ export function enqueueDirect(url, dest, opts, givenName) {
   FileSystem.mkdir(dest, {recursive: true});
   let name = givenName || (() => { try { return decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'download'); } catch (_) { return 'download'; } })();
   const path = unique(`${dest}/${sanitize(name)}`);
+  const id = nextId();   // fora do queue.set: lá dentro o contador novo era sobrescrito pelo q antigo
   queue.set(q => ({...q, jobs: q.jobs.concat([{
-    id: nextId(), type: 'direct', url, name: basename(path), path, root: dest, size: 0, written: 0, state: 'queued', error: '',
+    id, type: 'direct', url, name: basename(path), path, root: dest, size: 0, written: 0, state: 'queued', error: '',
     ...optFields(opts), created: Date.now(),
   }])}));
 }
 
 export function enqueueExtract(first, {deleteArchive, auto, flatten, extractDest, pkgOnly, install}) {
   if (tasks().some(t => t.type === 'extract' && t.src === first && ['queued', 'running', 'done'].includes(t.state))) return;
+  const id = nextId();   // fora do queue.set: lá dentro o contador novo era sobrescrito pelo q antigo
   queue.set(q => ({...q, tasks: q.tasks.concat([{
-    id: nextId(), type: 'extract', src: first, name: basename(first), dest: extractDest || dirname(first), state: 'queued',
+    id, type: 'extract', src: first, name: basename(first), dest: extractDest || dirname(first), state: 'queued',
     written: 0, total: 0, error: '', deleteArchive, auto: !!auto, flatten: !!flatten, pkgOnly: !!pkgOnly,
     install: !!install, created: Date.now(),
   }])}));
@@ -192,8 +194,9 @@ export function enqueueExtract(first, {deleteArchive, auto, flatten, extractDest
 export const isPkg = name => /\.f?pkg$/i.test(String(name));
 export function enqueueInstall(path, {auto} = {}) {
   if (tasks().some(t => t.type === 'install' && t.src === path && ['queued', 'running'].includes(t.state))) return false;
+  const id = nextId();   // fora do queue.set: lá dentro o contador novo era sobrescrito pelo q antigo
   queue.set(q => ({...q, tasks: q.tasks.concat([{
-    id: nextId(), type: 'install', src: path, name: basename(path), dest: dirname(path), state: 'queued',
+    id, type: 'install', src: path, name: basename(path), dest: dirname(path), state: 'queued',
     written: 0, total: 0, status: '', error: '', auto: !!auto, created: Date.now(),
   }])}));
   return true;
@@ -230,8 +233,9 @@ export async function flattenInto(dir, target, out) {
 }
 
 export function enqueueCopy(src, destDir, move) {
+  const id = nextId();   // fora do queue.set: lá dentro o contador novo era sobrescrito pelo q antigo
   queue.set(q => ({...q, tasks: q.tasks.concat([{
-    id: nextId(), type: move ? 'move' : 'copy', src, name: basename(src), dest: destDir, state: 'queued',
+    id, type: move ? 'move' : 'copy', src, name: basename(src), dest: destDir, state: 'queued',
     written: 0, total: 0, error: '', created: Date.now(),
   }])}));
 }
