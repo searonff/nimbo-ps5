@@ -5,7 +5,7 @@ import {Bar, Button, Pill, ButtonGlyph, TypeGlyph, TYPE_COLOR, tint} from './ui.
 import {Sheet} from './sheets.jsx';
 import {drives, fsBusy, removeSafely} from './drives.js';
 import {config, queue, toast, ui, useStore} from './store.js';
-import {archiveKind, enqueueCopy, enqueueExtract, enqueueInstall, isPkg, defaultOpts, flattenInto, fmt, firstVolume, stripArchive, basename, dirname} from './engine.js';
+import {archiveKind, enqueueCopy, enqueueExtract, enqueueInstall, isPkg, defaultOpts, flattenInto, fmt, firstVolume, stripArchive, basename, dirname, resolveExtractDest} from './engine.js';
 import {t, tn, lang, fmtDate} from './i18n.js';
 
 // Enquanto uma exclusão prende o disco, mostra a última listagem em vez de ler de novo.
@@ -24,8 +24,9 @@ function list(path, sort = 'name') {
 }
 const SORTS = [['name', 'Nome'], ['date', 'Mais novos'], ['size', 'Maiores']];
 // Filtro por tipo (usa as mesmas categorias do Armazenamento). Pastas aparecem em "Todos" e "Pastas".
-const SHOW = [['all', 'Todos'], ['pkg', 'Só .pkg (com subpastas)'], ['dir', 'Pastas'], ['video', 'Vídeos'], ['archive', 'Compactados'],
-  ['package', 'Pacotes e imagens'], ['audio', 'Áudio'], ['image', 'Imagens'], ['other', 'Outros']];
+// Seis filtros, todos visíveis acima da lista (com mais, invadiam o painel da direita).
+const SHOW = [['all', 'Todos'], ['pkg', 'Só .pkg'], ['dir', 'Pastas'], ['archive', 'Compactados'], ['video', 'Vídeos'],
+  ['package', 'Pacotes e imagens']];
 // "Só .pkg": procura em subpastas também (até 5 níveis, no máximo 3000 pastas). O nome do item
 // vira o caminho relativo (ex.: "Jogo/original/x.pkg"), então `${path}/${e.name}` continua valendo.
 const pkgCache = {key: '', list: []};
@@ -84,6 +85,68 @@ export function titleIdOf(name) { const m = ID_RE.exec(name || ''); return m ? m
 export function gameTitle(name) { const id = titleIdOf(name); return id ? appInfo(id).title : ''; }
 
 /* ---------- Arquivos ---------- */
+// Larguras em pixel real (style); as classes w-[..]/gap usam a escala de 1280 e valem ×1,5 em 1080p.
+// Tela 1920, margens de 40: trilho 300 + lista + painel 420, com 24 entre eles.
+const RAIL_W = 300, PANEL_W = 420, LIST_W = 1840 - RAIL_W - PANEL_W - 48;
+const KIND_NAME = {dir: 'Pasta', video: 'Vídeo', archive: 'Compactado', package: 'Pacote ou imagem de jogo', audio: 'Áudio', image: 'Imagem', partial: 'Download parcial', other: 'Arquivo'};
+
+function Hint({glyph, text}) {
+  return <View className="flex-row items-center gap-3"><ButtonGlyph name={glyph} /><Text className="font-heavy text-body text-cloud">{t(text)}</Text></View>;
+}
+
+// Painel da direita: o item com o cursor (ui.filesFocus), em tamanho grande, e o que cada botão faz nele.
+// Fica fora do Files: quando o cursor anda, só ele redesenha.
+function FilePanel({path, entries, drive, selMode, selCount, selBytes}) {
+  const name = useStore(ui, s => s.filesFocus || '');
+  const e = entries.find(x => x.name === name) || null;
+  if (!e) {
+    return (
+      <View className="gap-3 rounded-3xl bg-glass border-2 border-line p-6 self-start" style={{width: PANEL_W}}>
+        <Text className="font-heavy text-h2 text-cloud" numberOfLines={2}>{basename(path) || (drive ? t(drive.label) : path)}</Text>
+        <Text className="font-semi text-body text-mist">{tn(entries.length, '{n} item', '{n} itens')}</Text>
+        {drive ? <Text className="font-semi text-body text-mist">{t('{a} livres de {b}', {a: fmt(drive.free), b: fmt(drive.total)})}</Text> : null}
+      </View>
+    );
+  }
+  const kind = e.isDirectory ? 'dir' : category(e.name);
+  const c = TYPE_COLOR[kind] || TYPE_COLOR.other;
+  const game = gameTitle(e.name);
+  const sub = e.name.includes('/') ? dirname(e.name) : '';
+  const pkg = !e.isDirectory && isPkg(e.name);
+  return (
+    <View className="gap-4 rounded-3xl bg-glass border-2 border-line p-6 self-start" style={{width: PANEL_W}}>
+      <View className="w-[132px] h-[132px] rounded-3xl items-center justify-center" style={{backgroundColor: tint(c, 0.16)}}>
+        <TypeGlyph kind={kind} size={72} />
+      </View>
+      <View className="gap-1">
+        {game ? <Text className="font-heavy text-h2 text-cloud" numberOfLines={2}>{game}</Text> : null}
+        <Text className={game ? 'font-semi text-body text-mist' : 'font-heavy text-h2 text-cloud'} numberOfLines={3}>{basename(e.name)}</Text>
+      </View>
+      <View className="gap-1">
+        <Text className="font-heavy text-body" style={{color: c}}>{t(KIND_NAME[kind] || 'Arquivo')}</Text>
+        {e.isDirectory ? null : <Text className="font-semi text-body text-cloud">{fmt(e.size)}</Text>}
+        {e.modified ? <Text className="font-semi text-body text-mist">{fmtDate(e.modified)}</Text> : null}
+        {sub ? <Text className="font-semi text-cap text-mist" numberOfLines={2}>{t('Em {p}', {p: sub})}</Text> : null}
+      </View>
+      <View className="h-[2px] bg-rim" />
+      {selMode ? (
+        <View className="gap-3">
+          <Text className="font-heavy text-lead text-sun">{selCount ? `${tn(selCount, '{n} marcado', '{n} marcados')}${selBytes ? `, ${fmt(selBytes)}` : ''}` : t('Nada marcado ainda')}</Text>
+          <Hint glyph="cross" text="Marcar ou desmarcar" />
+          {selCount ? <Hint glyph="triangle" text="Ações com os marcados" /> : null}
+          <Hint glyph="circle" text="Sair da seleção" />
+        </View>
+      ) : (
+        <View className="gap-3">
+          <Hint glyph="cross" text={e.isDirectory ? 'Abrir a pasta' : pkg ? 'Instalar e outras ações' : 'Ações'} />
+          <Hint glyph="square" text="Marcar vários" />
+          <Hint glyph="triangle" text="Trocar o filtro" />
+        </View>
+      )}
+    </View>
+  );
+}
+
 export function Files({pickFolder, confirm}) {
   const all = drives();
   const [path, setPath] = useState(all[0] ? all[0].path : FileSystem.dataDir);
@@ -122,6 +185,11 @@ export function Files({pickFolder, confirm}) {
   const entries = show === 'all' ? listed : show === 'pkg' ? listPkgs(path, sort, tick) : listed.filter(e => shows(e, show));
   const drive = all.filter(d => path === d.path || path.startsWith(`${d.path}/`)).sort((a, b) => b.path.length - a.path.length)[0];
   const up = drive && path !== drive.path ? dirname(path) : null;
+  // Trilha do caminho: nome da unidade e as pastas abaixo dela.
+  const crumbs = drive ? [t(drive.label), ...path.slice(drive.path.length).split('/').filter(Boolean)] : [path];
+  const xd = config.get().extractDest;
+  const places = [['Downloads', config.get().defaultDest], ['Extraídos', resolveExtractDest(xd === undefined ? 'auto' : xd)], ['Homebrew', '/data/homebrew']]
+    .filter(([, p], k, a) => p && a.findIndex(x => x[1] === p) === k && FileSystem.exists(p));
   useEffect(() => { ui.set({filesUp: !!up}); }, [up]);
   const refresh = () => setTick(t => t + 1);
   const rename = e => renameAt(`${path}/${e.name}`);   // no filtro .pkg o nome tem subpastas
@@ -178,66 +246,86 @@ export function Files({pickFolder, confirm}) {
       return false;
     }}>
     <View className="flex-1 px-10 gap-3">
-      <View className="flex-row gap-2 items-center">
-        {all.map(d => (
-          <View key={d.path} focusKey={`drive:${d.label}`} selected={drive === d} onPress={() => setPath(d.path)}
-            className="px-4 py-2 rounded-xl bg-glass border-[3px] border-line selected:border-sky focused:border-sun">
-            <Text className="font-heavy text-cap text-cloud">{t(d.label)}</Text>
-            <Text className="font-semi text-xs2 text-mist">{t(`${fmt(d.free)} livres`)}</Text>
-          </View>
-        ))}
-        <View className="flex-1" />
-        {up ? <Button small focusKey="files-up" label={t('Voltar uma pasta')} onPress={() => openDir(up)} /> : null}
-        <Button small label={t(`Ordem: ${SORTS.find(x => x[0] === sort)[1]}`)} onPress={() => config.set({filesSort: SORTS[(SORTS.findIndex(x => x[0] === sort) + 1) % SORTS.length][0]})} />
-        <Button small label={t(`Mostrar: ${SHOW.find(x => x[0] === show)[1]}`)} onPress={() => config.set({filesShow: SHOW[(SHOW.findIndex(x => x[0] === show) + 1) % SHOW.length][0]})} />
-        <Button small focusKey="files-select" label={selMode ? 'Sair da seleção' : 'Selecionar'} onPress={() => { if (selMode) clearSel(); else { enterSel(); if (entries.length) setTimeout(() => { if (!(listRef.current && listRef.current.focusIndex(0))) focus('frow:0'); }, 0); } }} />
-        <Button small label={t('Nova pasta')} onPress={async () => {
-          const r = await Keyboard.open({title: t('Nome da nova pasta'), maxLength: 80, type: 'basic'});
-          if (r.status === 'done' && r.text.trim()) { FileSystem.mkdir(`${path}/${r.text.trim().replace(/[/\\<>:"|?*]/g, '_')}`, {recursive: true}); refresh(); }
-        }} />
-      </View>
-      <View className="flex-row items-center gap-3">
-        <View className="flex-1"><Text className="font-semi text-body text-mist" numberOfLines={1}>{path}</Text></View>
-      </View>
-      <ScrollView className="flex-1">
-        <View className="gap-1 pb-24">
-          {!entries.length ? <Text className="font-semi text-body text-mist">{listed.length ? t(show === 'pkg' ? 'Nenhum .pkg nesta pasta nem nas subpastas.' : 'Nada deste tipo nesta pasta.') : t('Pasta vazia.')}</Text> : null}
-          {/* VirtualList: só as linhas perto da tela ficam montadas. O renderizador desenha no máximo
-              128 <Svg> ao mesmo tempo; com uma linha por arquivo, os ícones sumiam no meio da lista. */}
-          <VirtualList ref={listRef} data={entries} keyExtractor={e => e.name} itemHeight={54} rowGap={4} renderItem={({item: e, index: i}) => {
-            const kind = e.isDirectory ? '' : archiveKind(e.name);
-            return (
-              <View key={e.name} focusKey={`frow:${i}`} onFocus={() => { focused.current = e.name; }}
-                onPress={() => (selMode ? toggle(e) : e.isDirectory ? openDir(`${path}/${e.name}`) : setMenu(e))}
-                className={sel.has(`${path}/${e.name}`) ? 'flex-row items-center gap-4 rounded-xl bg-haze2 px-5 h-[54px] border-[3px] border-sky focused:border-sun' : 'flex-row items-center gap-4 rounded-xl bg-glass px-5 h-[54px] border-[3px] border-line focused:border-sun'}>
-                {selMode ? (
-                  <View className={sel.has(`${path}/${e.name}`) ? 'w-[24px] h-[24px] rounded-md bg-sun items-center justify-center' : 'w-[24px] h-[24px] rounded-md bg-shade border-2 border-rim'}>
-                    {sel.has(`${path}/${e.name}`) ? <Svg width={30} height={30} viewBox="0 0 26 26" style={{width: 30, height: 30}}><Path d="M6 13 L11 18 L20 8" stroke="#2b1d00" strokeWidth="3" strokeLinecap="round" fill="none" /></Svg> : null}
-                  </View>
-                ) : null}
-                <TypeIcon entry={e} />
-                {/* Nome e jogo com largura limitada: sem isso um nome longo (CUSA…) passava por cima da data e do tamanho. */}
-                <View className="flex-1 min-w-0 flex-row items-center gap-3">
-                  <View className="flex-1 min-w-0"><Text className="font-semi text-body text-cloud" numberOfLines={1}>{e.name}</Text></View>
-                  {gameTitle(e.name) ? <View className="shrink max-w-[340px]"><Text className="font-heavy text-cap text-sky" numberOfLines={1}>{gameTitle(e.name)}</Text></View> : null}
+      <View className="flex-1 flex-row gap-6">
+        {/* Trilho: unidades com o espaço livre e atalhos para as pastas do Nimbo. */}
+        <View className="gap-2" style={{width: RAIL_W}}>
+          {all.map(d => (
+            <View key={d.path} focusKey={`drive:${d.label}`} onPress={() => openDir(d.path)}
+              className={drive === d ? 'gap-2 rounded-2xl bg-haze2 px-4 py-3 border-[3px] border-sky focused:border-sun' : 'gap-2 rounded-2xl bg-glass px-4 py-3 border-[3px] border-line focused:border-sun'}>
+              <Text className="font-heavy text-body text-cloud" numberOfLines={1}>{t(d.label)}</Text>
+              <Bar value={d.total ? 1 - d.free / d.total : 0} color="sky" h={8} />
+              <Text className="font-semi text-cap text-mist" numberOfLines={1}>{t(`${fmt(d.free)} livres`)}</Text>
+            </View>
+          ))}
+          {places.length ? <Text className="font-heavy text-body text-mist mt-3 ml-1">{t('Atalhos')}</Text> : null}
+          {places.map(([label, p]) => (
+            <View key={p} onPress={() => openDir(p)}
+              className={path === p ? 'flex-row items-center gap-3 rounded-2xl bg-haze2 px-4 h-[52px] border-[3px] border-sky focused:border-sun' : 'flex-row items-center gap-3 rounded-2xl px-4 h-[52px] border-[3px] border-transparent focused:border-sun'}>
+              <TypeGlyph kind="dir" size={24} />
+              <View className="flex-1 min-w-0"><Text className="font-semi text-body text-cloud" numberOfLines={1}>{t(label)}</Text></View>
+            </View>
+          ))}
+        </View>
+        {/* Lista: caminho em trilha, filtros sempre à vista e linhas de largura total em colunas. */}
+        <View className="gap-3" style={{width: LIST_W}}>
+          <View className="flex-row items-center gap-2 h-[57px]">
+            <View className="flex-1 min-w-0 flex-row items-center gap-2 overflow-hidden">
+              {crumbs.map((c, k) => (
+                <View key={k} className="flex-row items-center gap-2 shrink min-w-0">
+                  {k ? <Text className="font-heavy text-lead text-rim">/</Text> : null}
+                  <Text className={k === crumbs.length - 1 ? 'font-heavy text-lead text-cloud' : 'font-semi text-lead text-mist'} numberOfLines={1}>{c}</Text>
                 </View>
-                {e.isDirectory ? null : <Text className="font-semi text-cap text-mist">{fmtDate(e.modified)}</Text>}
-                {kind === 'first' ? <Pill text={t('Compactado')} tone="warn" /> : null}
-                <Text className="font-semi text-cap text-mist">{e.isDirectory ? t('Pasta') : fmt(e.size)}</Text>
+              ))}
+            </View>
+            {up ? <Button small focusKey="files-up" label={t('Voltar uma pasta')} onPress={() => openDir(up)} /> : null}
+            <Button small label={t(`Ordem: ${SORTS.find(x => x[0] === sort)[1]}`)} onPress={() => config.set({filesSort: SORTS[(SORTS.findIndex(x => x[0] === sort) + 1) % SORTS.length][0]})} />
+            <Button small focusKey="files-select" label={selMode ? 'Sair da seleção' : 'Selecionar'} onPress={() => { if (selMode) clearSel(); else { enterSel(); if (entries.length) setTimeout(() => { if (!(listRef.current && listRef.current.focusIndex(0))) focus('frow:0'); }, 0); } }} />
+            <Button small label={t('Nova pasta')} onPress={async () => {
+              const r = await Keyboard.open({title: t('Nome da nova pasta'), maxLength: 80, type: 'basic'});
+              if (r.status === 'done' && r.text.trim()) { FileSystem.mkdir(`${path}/${r.text.trim().replace(/[/\\<>:"|?*]/g, '_')}`, {recursive: true}); refresh(); }
+            }} />
+          </View>
+          <View className="flex-row items-center gap-2">
+            {SHOW.map(([id, label]) => (
+              <View key={id} focusKey={`fshow:${id}`} onPress={() => config.set({filesShow: id})}
+                className={show === id ? 'px-4 h-[42px] justify-center rounded-full bg-sun border-[3px] border-sun focused:border-cloud' : 'px-4 h-[42px] justify-center rounded-full bg-haze2 border-[3px] border-transparent focused:border-sun'}>
+                <Text className="font-heavy text-cap" style={{color: show === id ? '#2b1d00' : '#93a7c3'}}>{t(label)}</Text>
               </View>
-            );
-          }} />
+            ))}
+          </View>
+          <ScrollView className="flex-1">
+            <View className="gap-1 pb-24">
+              {!entries.length ? <Text className="font-semi text-lead text-mist mt-4">{show === 'pkg' ? t('Nenhum .pkg nesta pasta nem nas subpastas.') : listed.length ? t('Nada deste tipo nesta pasta.') : t('Pasta vazia.')}</Text> : null}
+              {/* VirtualList: só as linhas perto da tela ficam montadas (no máximo 128 <Svg> ao mesmo tempo).
+                  Largura explícita: sem ela cada linha ficava do tamanho do próprio nome. */}
+              <VirtualList ref={listRef} data={entries} keyExtractor={e => e.name} itemHeight={56} rowGap={4} renderItem={({item: e, index: i}) => {
+                const kind = e.isDirectory ? '' : archiveKind(e.name);
+                const on = sel.has(`${path}/${e.name}`);
+                const game = gameTitle(e.name);
+                return (
+                  <View key={e.name} focusKey={`frow:${i}`} style={{width: LIST_W}}
+                    onFocus={() => { focused.current = e.name; ui.set({filesFocus: e.name}); }}
+                    onPress={() => (selMode ? toggle(e) : e.isDirectory ? openDir(`${path}/${e.name}`) : setMenu(e))}
+                    className={on ? 'flex-row items-center gap-4 rounded-xl bg-haze2 pl-3 pr-5 h-[56px] border-[3px] border-sky focused:border-sun' : 'flex-row items-center gap-4 rounded-xl bg-glass pl-3 pr-5 h-[56px] border-[3px] border-line focused:border-sun'}>
+                    {selMode ? (
+                      <View className={on ? 'w-[26px] h-[26px] rounded-md bg-sun items-center justify-center' : 'w-[26px] h-[26px] rounded-md bg-shade border-2 border-rim'}>
+                        {on ? <Svg width={26} height={26} viewBox="0 0 26 26" style={{width: 26, height: 26}}><Path d="M6 13 L11 18 L20 8" stroke="#2b1d00" strokeWidth="3" strokeLinecap="round" fill="none" /></Svg> : null}
+                      </View>
+                    ) : null}
+                    <TypeIcon entry={e} />
+                    <View className="flex-1 min-w-0"><Text className="font-semi text-body text-cloud" numberOfLines={1}>{e.isDirectory ? e.name : basename(e.name)}</Text></View>
+                    <View className="w-[130px]"><Text className="font-heavy text-cap text-sky" numberOfLines={1}>{game || (kind === 'first' ? t('Compactado') : '')}</Text></View>
+                    <View className="w-[100px] items-end"><Text className="font-semi text-cap text-mist" numberOfLines={1}>{e.isDirectory ? '' : fmtDate(e.modified)}</Text></View>
+                    <View className="w-[72px] items-end"><Text className="font-heavy text-cap text-cloud">{e.isDirectory ? t('Pasta') : fmt(e.size)}</Text></View>
+                  </View>
+                );
+              }} />
+            </View>
+          </ScrollView>
         </View>
-      </ScrollView>
-      {selMode ? (
-        <View className="flex-row gap-3 items-center rounded-2xl bg-haze2 px-5 py-3 mb-[64px] border-2 border-sun">
-          <Text className="font-heavy text-lead text-cloud">{sel.size ? `${tn(sel.size, '{n} selecionado', '{n} selecionados')}${pickedBytes ? ` · ${fmt(pickedBytes)}` : ''}` : t('Marque os itens com')}</Text>
-          {!sel.size ? <ButtonGlyph name="square" /> : null}
-          <View className="flex-1" />
-          {sel.size ? <View className="flex-row items-center gap-2"><ButtonGlyph name="triangle" /><Text className="font-heavy text-body text-cloud">{t('Ações')}</Text></View> : null}
-          <View className="flex-row items-center gap-2"><ButtonGlyph name="circle" /><Text className="font-semi text-body text-mist">{t('Sair da seleção')}</Text></View>
-        </View>
-      ) : null}
+        <FilePanel path={path} entries={entries} drive={drive} selMode={selMode} selCount={sel.size} selBytes={pickedBytes} />
+      </View>
+      {/* A contagem e as ações da seleção ficam no painel da direita. */}
       {actions ? (
         <Sheet title={tn(sel.size, '{n} selecionado', '{n} selecionados')} onClose={() => setActions(false)} width={620}>
           <View className="gap-2">

@@ -5,7 +5,7 @@ import {useRef} from 'react';
 import icon from './sce_sys/icon0.png';
 import {useInterfaceSounds} from './sounds.js';
 import {config, queue, ui, useStore, toast} from './src/store.js';
-import {Background, Speed, Hints, Ring, Bar, Pill, Button, Cover, Toast, hue, hsl, Flag, releaseInfo} from './src/ui.jsx';
+import {Background, Speed, Hints, Ring, Bar, Pill, Button, Cover, Toast, hue, hsl, Flag, releaseInfo, TYPE_COLOR, ButtonGlyph} from './src/ui.jsx';
 import {ItemSheet, FolderSheet, ConnectSheet, ServicesSheet, ServiceBadge, ConfirmSheet, Sheet, LangSheet, PasswordsSheet, NotesSheet, FILE_MODES, fileMode, nextFileMode, modeFields} from './src/sheets.jsx';
 import {PROVIDERS, provider, linkedProviders, listAll as listClouds, jobOf, itemKey} from './src/debrid/index.js';
 import {QR} from './src/qr.jsx';
@@ -17,7 +17,7 @@ import {startEngine, jobAction, taskAction, clearFinished, fmt, fmtSpeed, fmtEta
 import {BackgroundMusic, MUSIC_CREDIT} from './src/music.jsx';
 import {startLightBar, resetLightBar, testLightBar} from './src/lightbar.js';
 import {APP_VERSION, REPO_URL, checkUpdate, installUpdate, updateRunning, installDir, fetchNotes} from './src/update.js';
-import {engineBusy} from './src/engine.js';
+import {engineBusy, extractLabel} from './src/engine.js';
 
 // v2.0.1: música mais baixa também para quem já tinha a configuração salva
 if (!config.get().volumeV2) config.set({musicVolume: 0.3, volumeV2: true});
@@ -298,6 +298,8 @@ class Guard extends Component {
 
 /* ---------- Nuvem ---------- */
 const KIND_LABEL = {torrents: 'Torrent', webdl: 'Web', usenet: 'Usenet'};
+// Nuvem: lista + painel de 520 (tela 1920, margens de 40, 24 entre eles).
+const CLOUD_PANEL_W = 520, CLOUD_LIST_W = 1840 - CLOUD_PANEL_W - 24;
 // Busca da Nuvem: teclado do PS5; sem diferenciar maiúsculas nem acentos.
 const fold = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 async function searchCloud() {
@@ -337,7 +339,7 @@ function Cloud({openItem, openConnect}) {
   const error = useStore(ui, s => s.cloudError);
   const query = useStore(ui, s => s.cloudQuery || '');
   const jobs = useStore(queue, q => q.jobs);
-  if (!linked.length) return (
+  if (!linked.length && !(Platform.OS !== 'ps5' && cloud)) return (
     <View className="px-10 gap-4 items-start">
       <Text className="font-heavy text-h1 text-cloud">{t('Conecte um serviço para ver sua nuvem')}</Text>
       <Text className="font-semi text-lead text-mist">{t('TorBox, Real-Debrid, AllDebrid ou Premiumize. Pode usar mais de um: a Nuvem junta todos.')}</Text>
@@ -361,50 +363,107 @@ function Cloud({openItem, openConnect}) {
   if (sort === 'size') list = list.slice().sort((a, b) => b.size - a.size);
   const shown = list.slice(0, limit);
   const nextSort = () => setSort(SORTS[(SORTS.findIndex(x => x[0] === sort) + 1) % SORTS.length][0]);
+  // Contagem em cada filtro: dá para ver quanto está pronto sem trocar de filtro.
+  const count = id => (id === 'all' ? cloud.length : id === 'ready' ? cloud.filter(x => x.ready).length : id === 'busy' ? cloud.filter(x => !x.ready).length : cloud.filter(x => (x.provider || 'torbox') === id).length);
   return (
-    <ScrollView className="flex-1 px-10">
-      <View className="gap-2 pb-24">
-        <View className="flex-row items-center gap-2 flex-wrap mb-1">
+    <View className="flex-1 px-10 flex-row gap-6">
+      <View className="gap-3" style={{width: CLOUD_LIST_W}}>
+        <View className="flex-row items-center gap-2">
           <View focusKey="cloud-search" onPress={searchCloud}
-            className="flex-row items-center gap-2 pl-3 pr-4 h-[38px] rounded-full bg-haze2 border-2 border-transparent focused:border-sun">
+            className="flex-row items-center gap-2 pl-3 pr-4 h-[42px] rounded-full bg-haze2 border-[3px] border-transparent focused:border-sun">
             <SearchGlyph />
             <Text className={query ? 'font-heavy text-cap text-cloud' : 'font-heavy text-cap text-mist'}>{query ? `“${query}”` : t('Buscar')}</Text>
           </View>
           {query ? <Chip label={t('Limpar busca')} onPress={() => ui.set({cloudQuery: ''})} /> : null}
           <View className="w-[8px]" />
-          {FILTERS.concat(multi ? linked.map(p => [p.id, p.name]) : []).map(([id, label]) => <Chip key={id} focusKey={`chip:${id}`} label={label} on={filter === id} onPress={() => { setFilter(id); setLimit(40); }} />)}
+          {FILTERS.concat(multi ? linked.map(p => [p.id, p.name]) : []).map(([id, label]) => <Chip key={id} focusKey={`chip:${id}`} label={`${t(label)}  ${count(id)}`} on={filter === id} onPress={() => { setFilter(id); setLimit(40); }} />)}
           <View className="flex-1" />
           <Chip label={t(`Ordem: ${SORTS.find(x => x[0] === sort)[1]}`)} onPress={nextSort} />
         </View>
         {Object.keys(partial).map(pid => <Text key={pid} className="font-semi text-cap text-bad">{`${provider(pid).name}: ${t(partial[pid])}`}</Text>)}
-        <Text className="font-semi text-cap text-mist">{list.length === cloud.length ? tn(cloud.length, '{n} item na nuvem', '{n} itens na nuvem') : t('{a} de {b} itens', {a: list.length, b: cloud.length})}</Text>
         {!list.length ? <Text className="font-semi text-lead text-mist mt-4">{query ? t('Nada encontrado para “{q}”.', {q: query}) : t('Nenhum item neste filtro.')}</Text> : null}
-        {/* VirtualList: só as linhas perto da tela ficam montadas. O renderizador desenha no máximo
-            128 <Svg> ao mesmo tempo; com a lista inteira montada, o ícone das capas sumia depois de ~100 itens.
-            Mais itens entram sozinhos quando o cursor chega perto do fim. Altura fixa: capa 84 + 2×12 + 2×3 de borda. */}
-        <VirtualList data={shown} keyExtractor={itemKey} itemHeight={114} rowGap={8}
-          onEndReached={() => { if (list.length > limit) setLimit(n => n + 40); }} renderItem={({item: it}) => {
-          const mine = jobs.filter(j => jobOf(j, it));
-          const done = mine.length && mine.filter(j => j.state === 'done').length === (it.fileCount || it.files.length);
-          return (
-            <View key={itemKey(it)} onPress={() => openItem(it)}
-              className="flex-row items-center gap-5 rounded-2xl bg-glass px-4 h-[114px] border-[3px] border-line focused:border-sun">
-              <Cover name={it.name} files={it.files} w={150} h={84} radius={10} />
-              <View className="flex-1 gap-1">
-                <Text className="font-heavy text-lead text-cloud" numberOfLines={1}>{it.name}</Text>
-                <View className="flex-row items-center gap-2">
+        <ScrollView className="flex-1">
+          <View className="pb-24">
+            {/* VirtualList: só as linhas perto da tela ficam montadas (no máximo 128 <Svg> ao mesmo tempo).
+                Largura explícita: sem ela cada linha ficava do tamanho do próprio nome. */}
+            <VirtualList data={shown} keyExtractor={itemKey} itemHeight={76} rowGap={6}
+              onEndReached={() => { if (list.length > limit) setLimit(n => n + 40); }} renderItem={({item: it}) => {
+              const info = releaseInfo(it.name, it.files);
+              const [label, tone] = cloudState(it, jobs);
+              return (
+                <View key={itemKey(it)} onPress={() => openItem(it)} onFocus={() => ui.set({cloudFocus: itemKey(it)})} style={{width: CLOUD_LIST_W}}
+                  className="flex-row items-center gap-5 rounded-2xl bg-glass pl-3 pr-5 h-[76px] border-[3px] border-line focused:border-sun">
+                  <Cover name={it.name} files={it.files} w={96} h={54} radius={10} />
+                  <View className="flex-1 min-w-0"><Text className="font-heavy text-lead text-cloud" numberOfLines={1}>{info.title}</Text></View>
                   {multi ? <ServiceBadge p={provider(it.provider)} /> : null}
-                  <Text className="font-semi text-cap text-mist">{/* Tipo do conteúdo (igual à capa no Painel) e por onde chegou ao serviço: "Jogo · via Web". */}{`${t(releaseInfo(it.name, it.files).label)} · ${KIND_LABEL[it.kind] ? t('via {k}', {k: KIND_LABEL[it.kind]}) : provider(it.provider).name} · ${fmt(it.size)}${it.fileCount ? ` · ${tn(it.fileCount, '{n} arquivo', '{n} arquivos')}` : ''}`}</Text>
+                  <View className="w-[90px]"><Text className="font-semi text-cap" style={{color: TYPE_COLOR[info.kind] || TYPE_COLOR.other}}>{t(info.label)}</Text></View>
+                  <View className="w-[76px] items-end"><Text className="font-heavy text-cap text-cloud">{fmt(it.size)}</Text></View>
+                  <View className="w-[80px] items-end"><Text className="font-semi text-cap text-mist">{tn(it.fileCount || it.files.length || 1, '{n} arquivo', '{n} arquivos')}</Text></View>
+                  <View className="w-[140px] items-end"><Pill text={label} tone={tone} /></View>
                 </View>
-              </View>
-              {done ? <Pill text={t('Já baixado')} tone="ok" /> : mine.some(j => j.state !== 'done') ? <Pill text={t('Na fila')} tone="run" /> : null}
-              {it.ready ? <Pill text={t('Pronto')} tone="ok" /> : <Pill text={t(`Na nuvem ${Math.round(it.progress * 100)}%`)} tone="warn" />}
-            </View>
-          );
-        }} />
+              );
+            }} />
+          </View>
+        </ScrollView>
       </View>
-    </ScrollView>
+      <CloudPanel list={shown} multi={multi} />
+    </View>
   );
+}
+
+// Situação de um item da nuvem, num selo só: o que já foi feito no PS5 vence o estado na nuvem.
+function cloudState(it, jobs) {
+  const mine = jobs.filter(j => jobOf(j, it));
+  if (mine.length && mine.filter(j => j.state === 'done').length === (it.fileCount || it.files.length)) return ['Baixado', 'ok'];
+  if (mine.some(j => j.state === 'downloading')) return ['Baixando', 'warn'];
+  if (mine.some(j => j.state !== 'done')) return ['Na fila', 'run'];
+  if (it.ready) return ['Pronto', 'ok'];
+  return [t('{n}% na nuvem', {n: Math.round((it.progress || 0) * 100)}), 'warn'];
+}
+
+// Painel da direita: o item com o cursor (ui.cloudFocus) com a capa grande. Fica fora da Nuvem:
+// quando o cursor anda, só ele redesenha.
+function CloudPanel({list, multi}) {
+  const key = useStore(ui, s => s.cloudFocus || '');
+  const jobs = useStore(queue, q => q.jobs);
+  const it = list.find(x => itemKey(x) === key) || list[0];
+  if (!it) return <View style={{width: CLOUD_PANEL_W}} />;
+  const info = releaseInfo(it.name, it.files);
+  const [label, tone] = cloudState(it, jobs);
+  const files = it.fileCount || it.files.length || 1;
+  const via = KIND_LABEL[it.kind];
+  return (
+    <View className="gap-4 rounded-3xl bg-glass border-2 border-line p-6 self-start" style={{width: CLOUD_PANEL_W}}>
+      <Cover name={it.name} files={it.files} w={CLOUD_PANEL_W - 52} h={Math.round((CLOUD_PANEL_W - 52) * 9 / 16)} radius={18} noTitle />
+      <View className="gap-1">
+        <Text className="font-heavy text-h2 text-cloud" numberOfLines={2}>{info.title}</Text>
+        <Text className="font-semi text-cap text-mist" numberOfLines={2}>{it.name}</Text>
+      </View>
+      <View className="flex-row items-center gap-3">
+        <Pill text={label} tone={tone} />
+        {multi ? <ServiceBadge p={provider(it.provider)} /> : null}
+      </View>
+      <View className="gap-1">
+        <Text className="font-heavy text-lead text-cloud">{tn(files, '{s} em {n} arquivo', '{s} em {n} arquivos', {s: fmt(it.size)})}</Text>
+        <Text className="font-semi text-body text-mist">{via ? t('No {p}, chegou via {k}', {p: provider(it.provider).name, k: via}) : t('No {p}', {p: provider(it.provider).name})}</Text>
+      </View>
+      {!it.ready ? (
+        <View className="gap-2">
+          <Bar value={it.progress || 0} color="sun" h={12} />
+          <Text className="font-semi text-cap text-mist">{t('O serviço ainda está baixando; dá para pedir para baixar no PS5 quando ficar pronto.')}</Text>
+        </View>
+      ) : null}
+      <View className="h-[2px] bg-rim" />
+      <View className="gap-3">
+        <PanelHint glyph="cross" text={it.ready ? 'Escolher arquivos e baixar' : 'Baixar quando ficar pronto'} />
+        <PanelHint glyph="square" text="Buscar" />
+        <PanelHint glyph="triangle" text="Atualizar nuvem" />
+      </View>
+    </View>
+  );
+}
+function PanelHint({glyph, text}) {
+  return <View className="flex-row items-center gap-3"><ButtonGlyph name={glyph} /><Text className="font-heavy text-body text-cloud">{t(text)}</Text></View>;
 }
 
 /* ---------- Downloads ---------- */
@@ -736,8 +795,12 @@ function Settings({openConnect, pickFolder, confirm, openLang, openPasswords}) {
             <Text className="font-heavy text-lead text-cloud mt-2">{t('Extração')}</Text>
             <Row label={t('Extrair automaticamente')} value={onOff(c.autoExtract)} onPress={flip('autoExtract')} />
             <Row label={t('Apagar o compactado depois')} value={onOff(c.deleteArchive)} onPress={flip('deleteArchive')} />
-            <Row label={t('Extrair em')} value={c.extractDest || t('Mesma pasta do download')}
-              onPress={() => (c.extractDest ? config.set({extractDest: ''}) : pickFolder(c.defaultDest, p => config.set({extractDest: p})))} />
+            {/* Três estados: HD externo (padrão) → mesma pasta do download → pasta escolhida → HD externo. */}
+            <Row label={t('Extrair em')} value={extractLabel(c.extractDest === undefined ? 'auto' : c.extractDest)}
+              onPress={() => { const v = c.extractDest === undefined ? 'auto' : c.extractDest;
+                if (v === 'auto') config.set({extractDest: ''});
+                else if (!v) pickFolder(c.defaultDest, p => config.set({extractDest: p}));
+                else config.set({extractDest: 'auto'}); }} />
             <Row label={t('Arquivos extraídos')} value={t(FILE_MODES.find(x => x[0] === fileMode(c))[1])} onPress={() => config.set(modeFields(nextFileMode(fileMode(c))))} />
             <Row label={t('Instalar os .pkg ao terminar')} value={onOff(c.installPkgs)} onPress={flip('installPkgs')} />
             <Row focusKey="set-passwords" label={t('Senhas de arquivos')} value={c.passwords.length ? tn(c.passwords.length, '{n} salva', '{n} salvas') : t('Adicionar')} onPress={() => openPasswords()} />

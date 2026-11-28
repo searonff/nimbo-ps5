@@ -6,7 +6,7 @@ import {gameTitle} from './manage.jsx';
 import {QR} from './qr.jsx';
 import {config, useStore, toast, queue, ui} from './store.js';
 import {drives} from './drives.js';
-import {enqueueTorbox, fmt, watchItem} from './engine.js';
+import {enqueueTorbox, fmt, watchItem, extractLabel} from './engine.js';
 
 // Modo dos arquivos extraídos: como vieram, sem subpastas ou só os .pkg.
 export const FILE_MODES = [['keep', 'Como vieram'], ['flat', 'Sem subpastas'], ['pkg', 'Só os PKGs']];
@@ -116,7 +116,7 @@ export function ItemSheet({item: initial, onClose, onPickFolder}) {
   const [extract, setExtract] = useState(cfg.autoExtract);
   const [del, setDel] = useState(cfg.deleteArchive);
   const [mode, setMode] = useState(fileMode(cfg));
-  const [xdest, setXdest] = useState(cfg.extractDest || '');
+  const [xdest, setXdest] = useState(cfg.extractDest === undefined ? 'auto' : cfg.extractDest);
   const [install, setInstall] = useState(!!cfg.installPkgs);
   const opts = {extract, deleteArchive: del, ...modeFields(mode), extractDest: xdest, install};
   const files = item.files.filter(f => picked.has(f.id));
@@ -181,9 +181,9 @@ export function ItemSheet({item: initial, onClose, onPickFolder}) {
       {/* 2.3.0: extrair em outra pasta (ex.: baixa no SSD, extrai no HD externo). */}
       <View className="flex-row items-center gap-5">
         <View className="w-[130px]"><Text className="font-semi text-body text-mist">{t('Extrair em')}</Text></View>
-        <View className="flex-1 min-w-0"><Text className={extract ? 'font-heavy text-lead text-cloud' : 'font-heavy text-lead text-mist'} numberOfLines={1}>{xdest || t('Mesma pasta do download')}</Text></View>
-        {xdest ? <Button small outline label={t('Mesma pasta')} onPress={() => setXdest('')} /> : null}
-        <Button small label={t('Trocar pasta')} onPress={() => onPickFolder(xdest || dest, setXdest)} />
+        <View className="flex-1 min-w-0"><Text className={extract ? 'font-heavy text-lead text-cloud' : 'font-heavy text-lead text-mist'} numberOfLines={1}>{extractLabel(xdest)}</Text></View>
+        {xdest !== 'auto' ? <Button small outline label={t('HD externo')} onPress={() => setXdest('auto')} /> : <Button small outline label={t('Mesma pasta')} onPress={() => setXdest('')} />}
+        <Button small label={t('Trocar pasta')} onPress={() => onPickFolder(xdest && xdest !== 'auto' ? xdest : dest, setXdest)} />
       </View>
       <View className="gap-3">
         <View className="flex-row gap-3">

@@ -540,3 +540,35 @@ O console recusou o pacote (PKG fake precisa do kstuff ativo).	The console refus
 O instalador parou de responder. Confira em Downloads do PS5.	The installer stopped responding. Check the PS5 Downloads.	El instalador dejó de responder. Revisa Descargas de la PS5.	L'installateur ne répond plus. Vérifiez les Téléchargements de la PS5.	Der Installer antwortet nicht mehr. Schau in die Downloads der PS5.	L'installer non risponde più. Controlla i Download della PS5.
 Só .pkg (com subpastas)	Only .pkg (with subfolders)	Solo .pkg (con subcarpetas)	Seulement .pkg (avec sous-dossiers)	Nur .pkg (mit Unterordnern)	Solo .pkg (con sottocartelle)
 Nenhum .pkg nesta pasta nem nas subpastas.	No .pkg in this folder or its subfolders.	Ningún .pkg en esta carpeta ni en sus subcarpetas.	Aucun .pkg dans ce dossier ni ses sous-dossiers.	Keine .pkg in diesem Ordner oder seinen Unterordnern.	Nessun .pkg in questa cartella o nelle sottocartelle.
+HD externo: {p}	External drive: {p}	Disco externo: {p}	Disque externe : {p}	Externe Festplatte: {p}	Disco esterno: {p}
+HD externo (nenhum conectado agora)	External drive (none connected now)	Disco externo (ninguno conectado ahora)	Disque externe (aucun branché)	Externe Festplatte (keine angeschlossen)	Disco esterno (nessuno collegato ora)
+HD externo	External drive	Disco externo	Disque externe	Externe Festplatte	Disco esterno
+Nenhum HD externo conectado: extraio junto do download.	No external drive connected: extracting next to the download.	Ningún disco externo conectado: extraigo junto a la descarga.	Aucun disque externe branché : extraction à côté du téléchargement.	Keine externe Festplatte angeschlossen: entpacke neben dem Download.	Nessun disco esterno collegato: estraggo accanto al download.
+{n}% na nuvem	{n}% in the cloud	{n}% en la nube	{n}% dans le cloud	{n}% in der Cloud	{n}% nel cloud
+No {p}, chegou via {k}	On {p}, added via {k}	En {p}, llegó vía {k}	Sur {p}, ajouté via {k}	Bei {p}, hinzugefügt über {k}	Su {p}, arrivato via {k}
+No {p}	On {p}	En {p}	Sur {p}	Bei {p}	Su {p}
+O serviço ainda está baixando; dá para pedir para baixar no PS5 quando ficar pronto.	The service is still downloading; you can ask the PS5 to download it when it's ready.	El servicio aún está descargando; puedes pedir que la PS5 lo descargue cuando esté listo.	Le service télécharge encore ; la PS5 peut le télécharger dès qu'il est prêt.	Der Dienst lädt noch; die PS5 kann es laden, sobald es fertig ist.	Il servizio sta ancora scaricando; la PS5 può scaricarlo quando è pronto.
+{a} livres de {b}	{a} free of {b}	{a} libres de {b}	{a} libres sur {b}	{a} frei von {b}	{a} liberi su {b}
+Em {p}	In {p}	En {p}	Dans {p}	In {p}	In {p}
+Nada marcado ainda	Nothing marked yet	Nada marcado aún	Rien de coché	Noch nichts markiert	Niente selezionato
+Atalhos	Shortcuts	Accesos directos	Raccourcis	Verknüpfungen	Scorciatoie
+Marcar ou desmarcar	Mark or unmark	Marcar o desmarcar	Cocher ou décocher	Markieren oder abwählen	Seleziona o deseleziona
+Ações com os marcados	Actions for marked items	Acciones con los marcados	Actions sur la sélection	Aktionen für Markierte	Azioni sui selezionati
+Abrir a pasta	Open folder	Abrir la carpeta	Ouvrir le dossier	Ordner öffnen	Apri la cartella
+Instalar e outras ações	Install and other actions	Instalar y otras acciones	Installer et autres actions	Installieren und mehr	Installa e altre azioni
+Marcar vários	Mark several	Marcar varios	Cocher plusieurs	Mehrere markieren	Seleziona più elementi
+Trocar o filtro	Change filter	Cambiar el filtro	Changer le filtre	Filter wechseln	Cambia filtro
+Escolher arquivos e baixar	Choose files and download	Elegir archivos y descargar	Choisir les fichiers et télécharger	Dateien wählen und laden	Scegli i file e scarica
+Pacote ou imagem de jogo	Game package or image	Paquete o imagen de juego	Paquet ou image de jeu	Spielpaket oder -image	Pacchetto o immagine di gioco
+Imagem	Image	Imagen	Image	Bild	Immagine
+Download parcial	Partial download	Descarga parcial	Téléchargement partiel	Teilweiser Download	Download parziale
+Arquivo	File	Archivo	Fichier	Datei	File
+Extraídos	Extracted	Extraídos	Extraits	Entpackt	Estratti
+Homebrew	Homebrew	Homebrew	Homebrew	Homebrew	Homebrew
+Só .pkg	Only .pkg	Solo .pkg	Seulement .pkg	Nur .pkg	Solo .pkg
+{n} marcado	{n} marked	{n} marcado	{n} coché	{n} markiert	{n} selezionato
+{n} marcados	{n} marked	{n} marcados	{n} cochés	{n} markiert	{n} selezionati
+{s} em {n} arquivo	{s} in {n} file	{s} en {n} archivo	{s} en {n} fichier	{s} in {n} Datei	{s} in {n} file
+{s} em {n} arquivos	{s} in {n} files	{s} en {n} archivos	{s} en {n} fichiers	{s} in {n} Dateien	{s} in {n} file
+{n} item	{n} item	{n} elemento	{n} élément	{n} Element	{n} elemento
+{n} itens	{n} items	{n} elementos	{n} éléments	{n} Elemente	{n} elementi

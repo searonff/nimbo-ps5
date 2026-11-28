@@ -81,6 +81,15 @@ export const config = createStore('config.json', {
   phoneSession: '',
 });
 
+// 2.3.3: download no SSD interno e extração no HD externo viram o padrão. Uma vez só: pasta de download
+// fora do SSD volta para /data/Nimbo (quem quiser outra escolhe de novo em Ajustes).
+if (!config.get().ssdDefault233) {
+  const c = config.get();
+  const patch = {ssdDefault233: true};
+  if (Platform.OS === 'ps5' && c.defaultDest && !/^\/data(\/|$)/.test(c.defaultDest)) patch.defaultDest = '/data/Nimbo';
+  config.set(patch);
+}
+
 // fila de downloads e tarefas (extrair, copiar, mover)
 export const queue = createStore('queue.json', {jobs: [], tasks: [], watches: [], nextId: 1}, true, {delay: 3000, sync: false});
 

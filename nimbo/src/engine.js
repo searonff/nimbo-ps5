@@ -4,8 +4,9 @@ import {Archives, Downloads, FileSystem, Notifications, Packages, Power} from '@
 import {config, queue, ui, nextId, toast} from './store.js';
 import * as torbox from './torbox.js';
 import {provider} from './debrid/index.js';
-import {removeSafely, fsBusy} from './drives.js';
+import {removeSafely, fsBusy, drives} from './drives.js';
 import {log} from './log.js';
+import {t} from './i18n.js';
 
 /* ---------- caminhos ---------- */
 export function sanitize(name) {
@@ -135,11 +136,11 @@ function flushProgress(force) {
 function endProgress(id) { const e = live.get(id); live.delete(id); if (e) (e.kind === 'job' ? patchJob : patchTask)(id, e.patch); }
 
 // Opções de cada download, vindas dos Ajustes (a janela de download pode trocar qualquer uma).
-// extractDest: pasta onde extrair ('' = a mesma do download). pkgOnly: depois de extrair, deixa só
+// extractDest: pasta onde extrair ('' = a mesma do download, 'auto' = HD externo, padrão). pkgOnly: depois de extrair, deixa só
 // os .pkg soltos na pasta e apaga o resto. install: instala os .pkg ao terminar.
 export function defaultOpts(c = config.get()) {
   return {extract: !!c.autoExtract, deleteArchive: !!c.deleteArchive, flatten: !!c.flatten,
-    extractDest: c.extractDest || '', pkgOnly: !!c.pkgOnly, install: !!c.installPkgs};
+    extractDest: c.extractDest === undefined ? 'auto' : c.extractDest, pkgOnly: !!c.pkgOnly, install: !!c.installPkgs};
 }
 // Campos das opções guardados no item da fila.
 function optFields(o) {
@@ -179,13 +180,29 @@ export function enqueueDirect(url, dest, opts, givenName) {
   }])}));
 }
 
-export function enqueueExtract(first, {deleteArchive, auto, flatten, extractDest, pkgOnly, install}) {
+// 'auto' (padrão): primeiro disco estendido, senão o primeiro USB, na pasta Nimbo. Sem nenhum, '' (junto do download).
+export function externalDrive() { const d = drives(); return d.find(x => x.type === 'ext') || d.find(x => x.type === 'usb') || null; }
+export function resolveExtractDest(v) {
+  if (v !== 'auto') return v || '';
+  const d = externalDrive();
+  return d ? `${d.path}/Nimbo` : '';
+}
+
+// Texto do destino da extração para Ajustes e a janela de download.
+export function extractLabel(v) {
+  if (v === 'auto') { const d = externalDrive(); return d ? t('HD externo: {p}', {p: `${d.path}/Nimbo`}) : t('HD externo (nenhum conectado agora)'); }
+  return v || t('Mesma pasta do download');
+}
+
+export function enqueueExtract(first, {deleteArchive, auto, flatten, extractDest, pkgOnly, install, root}) {
   if (tasks().some(t => t.type === 'extract' && t.src === first && ['queued', 'running', 'done'].includes(t.state))) return;
+  const target = resolveExtractDest(extractDest);
+  if (extractDest === 'auto' && !target) toast('Nenhum HD externo conectado: extraio junto do download.', 'info');
   const id = nextId();   // fora do queue.set: lá dentro o contador novo era sobrescrito pelo q antigo
   queue.set(q => ({...q, tasks: q.tasks.concat([{
-    id, type: 'extract', src: first, name: basename(first), dest: extractDest || dirname(first), state: 'queued',
+    id, type: 'extract', src: first, name: basename(first), dest: target || dirname(first), state: 'queued',
     written: 0, total: 0, error: '', deleteArchive, auto: !!auto, flatten: !!flatten, pkgOnly: !!pkgOnly,
-    install: !!install, created: Date.now(),
+    install: !!install, root: root || '', created: Date.now(),
   }])}));
 }
 
@@ -301,7 +318,8 @@ function discardPartial(job) {
 
 async function pruneEmpty(dir, root) {
   root = String(root || '').replace(/\/+$/, '');
-  if (!root || root.split('/').length < 3) return;        // nunca perto da raiz da unidade
+  // Nunca apaga a própria raiz; /data ou /mnt/usb0 como raiz valem (só as subpastas somem).
+  if (!root || root.split('/').length < 2 || /^\/(mnt|user|system\w*)?$/.test(root)) return;
   while (dir.startsWith(`${root}/`) && dir !== root) {
     let entries;
     try { entries = FileSystem.readDir(dir); } catch (_) { return; }
@@ -418,7 +436,7 @@ function afterDownload(job) {
   if (!first) return;
   const waiting = jobs().some(j => j.state !== 'done' && firstVolume(j.path) === first);
   if (waiting || !FileSystem.exists(first)) return;
-  enqueueExtract(first, {...optFields(job), auto: true});
+  enqueueExtract(first, {...optFields(job), auto: true, root: job.root});
 }
 
 function passwordError(m) { return /password|passphrase|decrypt|encrypt/i.test(m); }
@@ -462,7 +480,11 @@ async function runExtract(task) {
     try {
       await handle.done;
       unsub(); endProgress(task.id); ct = null;
-      if (task.deleteArchive) for (const s of sources) removeSafely(s, {background: true}).catch(() => {});
+      if (task.deleteArchive) {
+        // Sem o compactado, a pasta do torrent que o download criou (ex.: "X.7z/X.7z") fica vazia: apaga.
+        const gone = sources.map(s => removeSafely(s, {background: true}).catch(() => {}));
+        Promise.all(gone).then(() => pruneEmpty(dirname(task.src), task.root || config.get().defaultDest)).catch(() => {});
+      }
       let result = dest, pkgs = [];
       if (task.pkgOnly) {
         pkgs = await keepOnlyPkgs(dest, task.dest);
