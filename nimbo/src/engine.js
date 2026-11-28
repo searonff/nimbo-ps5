@@ -466,6 +466,63 @@ async function keepOnlyPkgs(dir, target) {
   return out;
 }
 
+// Compactado dentro de compactado (release de cena: X.rar trazendo Y.rar + Y.r00…): sem .pkg na camada
+// de fora, extrai os conjuntos de partes que vieram dentro, na mesma pasta, até 2 níveis.
+function findArchives(dir, depth = 0) {
+  let list = [];
+  try { list = FileSystem.readDir(dir); } catch (_) { return []; }
+  return list.flatMap(e => (e.isDirectory ? (depth < 3 ? findArchives(`${dir}/${e.name}`, depth + 1) : [])
+    : archiveKind(e.name) === 'first' ? [`${dir}/${e.name}`] : []));
+}
+
+// Uma extração com as senhas salvas. true = deu certo; AbortError sobe (cancelar a tarefa).
+async function runArchive(task, sources, destination) {
+  for (const password of [''].concat(config.get().passwords || [])) {
+    const handle = Archives.extract({sources, destination, maxBytes: 1024 ** 4, ...(password ? {password} : {})});
+    ct = {kind: 'task', id: task.id, handle};
+    const unsub = handle.subscribe(p => liveProgress('task', task.id, {written: p.written || 0, total: p.total || 0}));
+    try {
+      await handle.done;
+      unsub(); endProgress(task.id); ct = null;
+      return true;
+    } catch (error) {
+      unsub(); endProgress(task.id); ct = null;
+      if (error && error.name === 'AbortError') throw error;
+      const m = String(error && error.message || error);
+      log('extract', `#${task.id} camada interna falhou: ${m}`);
+      if (!passwordError(m)) return false;
+    }
+  }
+  return false;
+}
+
+async function extractInner(task, dir) {
+  for (let level = 0; level < 2; level++) {
+    if (findPkgs(dir).length) return;
+    const firsts = findArchives(dir);
+    if (!firsts.length) return;
+    for (const first of firsts) {
+      const sources = volumes(first);
+      const need = sources.reduce((n, x) => { const st = FileSystem.stat(x); return n + (st ? st.size : 0); }, 0);
+      try {
+        const {free} = FileSystem.diskUsage(dir);
+        if (free < need) {
+          log('extract', `#${task.id} sem espaço para a camada interna: precisa ${fmt(need)}, livre ${fmt(free)}`);
+          toast(`Sem espaço para extrair o compactado de dentro: precisa ${fmt(need)}, livre ${fmt(free)}`, 'bad');
+          return;
+        }
+      } catch (_) { /* sem como medir: tenta assim mesmo */ }
+      const out = unique(`${dirname(first)}/${sanitize(stripArchive(basename(first)))}`);
+      log('extract', `#${task.id} camada interna: ${first} (${sources.length} partes, ${fmt(need)})`);
+      patchTask(task.id, {step: 'inner'});
+      toast(`Extraindo o compactado de dentro: ${basename(first)}`, 'info');
+      if (!(await runArchive(task, sources, out))) return;
+      // As partes de dentro são só intermediárias: com "Apagar o compactado", vão embora.
+      if (task.deleteArchive) for (const x of sources) await removeSafely(x).catch(() => {});
+    }
+  }
+}
+
 async function runExtract(task) {
   const sources = volumes(task.src);
   try { FileSystem.mkdir(task.dest, {recursive: true}); } catch (_) { /* o extrator avisa se não der */ }
@@ -480,6 +537,7 @@ async function runExtract(task) {
     try {
       await handle.done;
       unsub(); endProgress(task.id); ct = null;
+      await extractInner(task, dest);
       if (task.deleteArchive) {
         // Sem o compactado, a pasta do torrent que o download criou (ex.: "X.7z/X.7z") fica vazia: apaga.
         const gone = sources.map(s => removeSafely(s, {background: true}).catch(() => {}));
