@@ -5,6 +5,7 @@ import {config, queue, ui, nextId, toast} from './store.js';
 import * as torbox from './torbox.js';
 import {provider} from './debrid/index.js';
 import {removeSafely, fsBusy} from './drives.js';
+import {log} from './log.js';
 
 /* ---------- caminhos ---------- */
 export function sanitize(name) {
@@ -100,8 +101,19 @@ function friendly(patch) {
   const hit = FRIENDLY_ERRORS.find(([re]) => re.test(patch.error));
   return hit ? {...patch, error: hit[1]} : patch;
 }
-function patchJob(id, patch) { patch = friendly(patch); queue.set(q => ({...q, jobs: q.jobs.map(j => (j.id === id ? {...j, ...patch} : j))})); }
-function patchTask(id, patch) { patch = friendly(patch); queue.set(q => ({...q, tasks: q.tasks.map(t => (t.id === id ? {...t, ...patch} : t))})); }
+// Mudança de estado vai para o registro com o erro original (antes de virar texto amigável).
+function logState(kind, id, patch) {
+  if (!patch.state) return;
+  const item = (kind === 'job' ? jobs() : tasks()).find(x => x.id === id);
+  if (item && item.state === patch.state && !patch.error) return;
+  log(kind === 'job' ? 'download' : (item && item.type) || 'tarefa', `#${id} ${patch.state}`, item ? item.name : '', patch.error ? `· ${patch.error}` : '');
+}
+function patchJob(id, patch) { logState('job', id, patch); patch = friendly(patch); queue.set(q => ({...q, jobs: q.jobs.map(j => (j.id === id ? {...j, ...patch} : j))})); }
+function patchTask(id, patch, {raw} = {}) {
+  logState('task', id, patch);
+  if (!raw) patch = friendly(patch);
+  queue.set(q => ({...q, tasks: q.tasks.map(t => (t.id === id ? {...t, ...patch} : t))}));
+}
 
 // Progresso chega muitas vezes por segundo; repassar cada um redesenha o app inteiro e
 // atrasa a música. Guarda o último valor e aplica no máximo uma vez por segundo (em step).
@@ -491,24 +503,41 @@ function findPkgs(dir, depth = 0) {
 const INSTALL_STATUS = {transferring: 'Copiando para o console', promoting: 'Finalizando', playable: 'Pronto para jogar'};
 export const installStatus = s => INSTALL_STATUS[s] || '';
 
+// Erros do pkg-installer chegam como "<motivo> (0x<código>)": o motivo vira texto em português
+// (chave de tradução) e o código vai em errorCode, mostrado ao lado na fila.
+const installCode = m => (/\((0x[0-9a-f]{8})\)/i.exec(m) || [])[1] || '';
 function friendlyInstallError(m) {
-  if (/9021|loader|connect|refused/i.test(m)) return 'O carregador de payloads (porta 9021) não respondeu. Ative o etaHEN ou o elfldr e tente de novo.';
-  if (/space|ENOSPC/i.test(m)) return 'Sem espaço no console para instalar.';
-  if (/exist|already/i.test(m)) return 'Este jogo (ou esta versão) já está instalado.';
-  if (/preview|desktop|not supported/i.test(m)) return 'A instalação só funciona no PS5.';
-  return m;
+  const msg = /port 9021|did not answer|could not be sent|ECONNREFUSED/i.test(m) ? 'O carregador de payloads (porta 9021) não respondeu. Ative o etaHEN ou o elfldr e tente de novo.'
+    : /space|ENOSPC/i.test(m) ? 'Sem espaço no console para instalar.'
+    : /already/i.test(m) ? 'Este jogo (ou esta versão) já está instalado.'
+    : /not a PS4 or PS5 package/i.test(m) ? 'O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).'
+    : /path is not allowed/i.test(m) ? 'O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.'
+    : /could not be opened/i.test(m) ? 'Não consegui abrir o .pkg.'
+    : /refused the package/i.test(m) ? 'O console recusou o pacote (PKG fake precisa do kstuff ativo).'
+    : /stopped answering/i.test(m) ? 'O instalador parou de responder. Confira em Downloads do PS5.'
+    : /preview|desktop|not supported/i.test(m) ? 'A instalação só funciona no PS5.'
+    : '';
+  return msg || m;
 }
 const stripPkg = n => String(n).replace(/\.f?pkg$/i, '');
 
 async function runInstall(task) {
   if (!FileSystem.exists(task.src)) { patchTask(task.id, {state: 'error', error: 'O arquivo .pkg não existe mais.'}); return; }
+  const st = FileSystem.stat(task.src);
+  log('install', `#${task.id} começando: ${task.src} (${st ? fmt(st.size) : '?'})`);
   patchTask(task.id, {state: 'running', written: 0, total: 0, status: '', error: ''});
   let handle;
   try { handle = Packages.install({path: task.src, name: stripPkg(task.name)}); } catch (e) {
-    patchTask(task.id, {state: 'error', error: friendlyInstallError(String(e && e.message || e))}); return;
+    const raw = String(e && e.message || e);
+    log('install', `#${task.id} recusado ao chamar Packages.install: ${raw}`);
+    patchTask(task.id, {state: 'error', error: friendlyInstallError(raw), errorCode: installCode(raw), errorRaw: raw}, {raw: true}); return;
   }
   ct = {kind: 'task', id: task.id, handle};
-  const unsub = handle.subscribe(p => liveProgress('task', task.id, {written: p.written || 0, total: p.total || 0, status: p.status || ''}));
+  let lastStatus = '';
+  const unsub = handle.subscribe(p => {
+    if (p.status !== lastStatus) { lastStatus = p.status; log('install', `#${task.id} status=${p.status || '-'} ${p.written || 0}/${p.total || 0}${p.contentId ? ` ${p.contentId}` : ''}`); }
+    liveProgress('task', task.id, {written: p.written || 0, total: p.total || 0, status: p.status || ''});
+  });
   try {
     await handle.done;
     unsub(); endProgress(task.id); ct = null;
@@ -521,7 +550,11 @@ async function runInstall(task) {
       patchTask(task.id, {state: 'canceled', error: 'Parei de acompanhar; o console pode terminar a instalação sozinho.'});
       return;
     }
-    patchTask(task.id, {state: 'error', error: friendlyInstallError(String(error && error.message || error))});
+    const raw = String(error && error.message || error);
+    let snap = null;
+    try { snap = handle.snapshot ? handle.snapshot() : null; } catch (_) { /* sem snapshot */ }
+    log('install', `#${task.id} falhou: ${raw}`, snap ? `· snapshot ${JSON.stringify(snap)}` : '');
+    patchTask(task.id, {state: 'error', error: friendlyInstallError(raw), errorCode: installCode(raw), errorRaw: raw}, {raw: true});
     Notifications.show('Falha ao instalar', task.name);
   }
 }
@@ -553,6 +586,7 @@ async function runCopy(task) {
 function guard(promise, patch, slot) {
   Promise.resolve(promise).catch(error => {
     if (slot === 'job') cj = null; else ct = null;
+    log('erro', `inesperado na vaga ${slot}:`, error, error && error.stack ? error.stack : '');
     patch({state: 'error', error: String(error && error.message || error) || 'Erro inesperado'});
   });
 }

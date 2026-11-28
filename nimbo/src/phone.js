@@ -1,9 +1,11 @@
-// Página do celular: servidor local com PIN de 6 dígitos (LocalServer do PS5 React).
+// Página do celular: servidor local (LocalServer do PS5 React). O SDK sempre exige o PIN de 6 dígitos;
+// com "Pedir PIN no celular" desligado (padrão), a página já leva o PIN e entra sozinha.
 import {LocalServer} from '@ps5-react/core';
 import {config, queue, ui, toast} from './store.js';
 import {enqueueTorbox, enqueueDirect, jobAction, watchItem, defaultOpts} from './engine.js';
 import {PROVIDERS, provider, linkedProviders} from './debrid/index.js';
 import {t} from './i18n.js';
+import {log, logText} from './log.js';
 
 // Visual aprovado no esboço da 2.2.8: abas embaixo (alcance do polegar), item ativo em destaque,
 // serviço escolhido em botões, alvos de toque de 48 px. Mesma API de antes.
@@ -45,12 +47,13 @@ nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;st
 <button data-v="c"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 0-8 5.5 5.5 0 0 0-10.5 1A3.5 3.5 0 0 0 7 18z"/></svg>⟦Nuvem⟧</button>
 <button data-v="k"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="3.5"/><path d="M5.5 19c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/></svg>⟦Contas⟧</button></nav></div>
 <script>
-var H={'X-JBH':'1','Content-Type':'application/json'},view='q',st=null,cloud=null,svcs=[],svc='';
+var H={'X-JBH':'1','Content-Type':'application/json'},AP='⟪PIN⟫',view='q',st=null,cloud=null,svcs=[],svc='';
 function $(s){return document.querySelector(s)}function e(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function f(b){if(!(b>=0))return'?';var u=['B','KB','MB','GB','TB'],i=0;while(b>=1024&&i<4){b/=1024;i++}return(i?b.toFixed(b>=100?0:1):b)+' '+u[i]}
-function api(m,p,b){return fetch('/api/'+p,{method:m,headers:H,body:b?JSON.stringify(b):undefined}).then(function(r){if(r.status==401){show(false);throw new Error('PIN')}return r.json()})}
+function auth(p){return fetch('/auth',{method:'POST',headers:H,body:JSON.stringify({pin:p})})}
+function api(m,p,b){return fetch('/api/'+p,{method:m,headers:H,body:b?JSON.stringify(b):undefined}).then(function(r){if(r.status==401){if(AP)auth(AP);else show(false);throw new Error('PIN')}return r.json()})}
 function show(ok){$('#pin').hidden=ok;$('#app').hidden=!ok;if(ok)tick()}
-$('#go').onclick=function(){fetch('/auth',{method:'POST',headers:{'X-JBH':'1','Content-Type':'application/json'},body:JSON.stringify({pin:$('#code').value})}).then(function(r){if(r.ok)show(true);else $('#perr').textContent=r.status==429?'⟦Muitas tentativas, espere um pouco⟧':'⟦PIN incorreto⟧'})};
+$('#go').onclick=function(){auth($('#code').value).then(function(r){if(r.ok)show(true);else $('#perr').textContent=r.status==429?'⟦Muitas tentativas, espere um pouco⟧':'⟦PIN incorreto⟧'})};
 document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){view=b.dataset.v;document.querySelectorAll('nav button').forEach(function(x){x.className=x==b?'on':''});render();scrollTo(0,0);if(view=='c')loadCloud();if(view=='a'||view=='k')loadSvcs()}});
 function loadSvcs(){api('GET','services').then(function(s){svcs=s;render()})}
 var L={queued:'⟦Na fila⟧',downloading:'⟦Baixando⟧',paused:'⟦Pausado⟧',done:'⟦Concluído⟧',error:'⟦Erro⟧'};
@@ -82,12 +85,14 @@ function act(id,a){api('POST','job',{id:id,action:a}).then(tick)}
 function dl(i){var it=cloud[i];api('POST','download',{provider:it.provider,kind:it.kind,id:it.id}).then(function(r){alert(r.error||r.message);tick()})}
 function loadCloud(){api('GET','cloud').then(function(c){cloud=c;render()})}
 function tick(){api('GET','state').then(function(s){st=s;$('#conn').className='st';$('#speed').textContent=s.speed>0?f(s.speed)+'/s':'⟦PS5 conectado⟧';if(view=='q')render()}).catch(function(){$('#conn').className='st off';$('#speed').textContent='⟦PS5 sem resposta⟧'})}
-setInterval(function(){if(!$('#app').hidden)tick()},2000);api('GET','state').then(function(s){st=s;show(true)}).catch(function(){});
+setInterval(function(){if(!$('#app').hidden)tick()},2000);
+(AP?auth(AP):Promise.resolve()).then(function(){return api('GET','state')}).then(function(s){st=s;show(true)}).catch(function(){});
 </script></body></html>`;
 
 // Página no idioma do app (apóstrofo vira ’ para não quebrar as strings do script).
 export function phonePage() {
-  return PAGE_SRC.replace(/⟦([^⟧]*)⟧/g, (m, k) => t(k).replace(/'/g, '’').replace(/</g, '&lt;'));
+  const pin = config.get().phoneAskPin ? '' : String(config.get().phonePin || '').replace(/\D/g, '');
+  return PAGE_SRC.replace(/⟦([^⟧]*)⟧/g, (m, k) => t(k).replace(/'/g, '’').replace(/</g, '&lt;')).replace('⟪PIN⟫', pin);
 }
 
 
@@ -109,7 +114,10 @@ export function startPhone() {
   try {
     LocalServer.start({ports: [8090, 8091, 0], pin: phonePin, session: phoneSession, page: phonePage()});
     started = true;
-  } catch (_) { return; }
+  } catch (e) { log('celular', 'servidor não abriu:', e); return; }
+  // Pedir PIN ligado/desligado: troca a página na hora.
+  let ask = !!config.get().phoneAskPin;
+  config.subscribe(c => { if (!!c.phoneAskPin !== ask) { ask = !!c.phoneAskPin; refreshPhonePage(); } });
   setInterval(serve, 120);
 }
 
@@ -126,7 +134,11 @@ function serve() {
     try { body = r.body ? JSON.parse(r.body) : {}; } catch (_) { /* corpo inválido */ }
     const path = r.path.replace(/^\/api\//, '');
     try {
-      if (r.method === 'GET' && path === 'state') {
+      if (r.method === 'GET' && (path === 'log' || path.startsWith('log?'))) {
+        // Registro do app em texto, para diagnóstico pelo PC (curl). ?n=500 limita às últimas linhas.
+        const n = Number((/[?&]n=(\d+)/.exec(r.path) || [])[1] || 0);
+        LocalServer.respond(r.id, 200, 'text/plain; charset=utf-8', logText(n));
+      } else if (r.method === 'GET' && path === 'state') {
         const q = queue.get();
         reply(r.id, {jobs: q.jobs.filter(j => j.state !== 'done').concat(q.jobs.filter(j => j.state === 'done').slice(-5)),
           tasks: q.tasks.slice(-6), speed: ui.get().speed, watches: q.watches.length});

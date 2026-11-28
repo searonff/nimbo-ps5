@@ -11,6 +11,7 @@ import {PROVIDERS, provider, linkedProviders, listAll as listClouds, jobOf, item
 import {QR} from './src/qr.jsx';
 import {Files, Storage} from './src/manage.jsx';
 import {startPhone, phoneInfo} from './src/phone.js';
+import {log, flushLog} from './src/log.js';
 import {drives} from './src/drives.js';
 import {startEngine, jobAction, taskAction, clearFinished, fmt, fmtSpeed, fmtEta, applyRateLimit, friendlyError, enqueueTorbox, defaultOpts, installStatus} from './src/engine.js';
 import {BackgroundMusic, MUSIC_CREDIT} from './src/music.jsx';
@@ -445,7 +446,7 @@ function TaskRow({t: tk}) {
       </View>
       <Bar value={v} color={tk.state === 'error' ? 'bad' : tk.type === 'install' ? 'ok' : 'sky'} />
       <View className="flex-row items-center gap-4">
-        <View className="flex-1"><Text className="font-semi text-cap text-mist" numberOfLines={1}>{t((tk.error && friendlyError(tk.error)) || (tk.type === 'install' && tk.state === 'running' && installStatus(tk.status)) || tk.result || tk.dest)}</Text></View>
+        <View className="flex-1"><Text className="font-semi text-cap text-mist" numberOfLines={1}>{t((tk.error && (tk.type === 'install' ? tk.error : friendlyError(tk.error))) || (tk.type === 'install' && tk.state === 'running' && installStatus(tk.status)) || tk.result || tk.dest)}{tk.error && tk.errorCode ? ` (${tk.errorCode})` : ''}</Text></View>
         {tk.state === 'running' || tk.state === 'queued' ? <Button small label={t(tk.type === 'install' && tk.state === 'running' ? 'Parar de acompanhar' : 'Cancelar')} onPress={() => taskAction(tk.id, 'cancel')} /> : null}
         {tk.state === 'error' ? <Button small label={t('Tentar de novo')} onPress={() => taskAction(tk.id, 'retry')} /> : null}
         {tk.state === 'error' ? <Button small label={t('Remover')} onPress={() => taskAction(tk.id, 'remove')} /> : null}
@@ -497,11 +498,11 @@ function Downloads() {
 }
 
 // Fecha o app gravando antes o que ainda estava esperando para ir ao disco.
-function quit() { resetLightBar(); config.flush(); queue.flush(); if (BackHandler.exitApp) BackHandler.exitApp(); }
+function quit() { resetLightBar(); config.flush(); queue.flush(); flushLog(); if (BackHandler.exitApp) BackHandler.exitApp(); }
 
 /* ---------- Sobre ---------- */
-// Procura atualização ao abrir e a cada 6 h. Com "Atualizar sozinho", instala em segundo plano
-// quando não há downloads nem extrações rodando; a versão nova vale ao reabrir o app.
+// Procura atualização ao abrir e a cada 6 h e avisa da versão nova. "Atualizar sozinho" vem desligado:
+// só quem ligar instala em segundo plano (sem downloads nem extrações rodando); vale ao reabrir o app.
 let autoBusy = false;
 let updateWait = null;   // inscrição na fila enquanto espera ela esvaziar para instalar
 function autoCheckUpdate(force) {
@@ -519,7 +520,8 @@ function autoCheckUpdate(force) {
       config.set({updateNotified: info.version});
       try { Notifications.show(t('Atualização disponível'), t(`Nimbo ${info.version} está pronto para instalar.`)); } catch (_) { /* desktop */ }
     }
-    if (config.get().autoInstall === false || !installDir()) return done();
+    log('update', `versão ${info.version} disponível (instalada: ${APP_VERSION})`);
+    if (config.get().autoInstall !== true || !installDir()) return done();
     const busyQueue = q => q.jobs.some(j => ['queued', 'downloading'].includes(j.state)) || q.tasks.some(t => ['queued', 'running'].includes(t.state));
     if (engineBusy() || busyQueue(queue.get())) {
       // Fila ocupada: espera ela esvaziar e instala logo em seguida (antes: nova tentativa a cada 10 min).
@@ -536,8 +538,9 @@ function autoCheckUpdate(force) {
     if (config.get().updateNotify !== false) {
       try { Notifications.show(t('Atualizando o Nimbo'), t('Instalando a versão {v}…', {v: info.version})); } catch (_) { /* desktop */ }
     }
-    installUpdate(info, () => {}).then(() => { ui.set({updateReady: info.version}); done(); },
-      e => { toast(e.message, 'bad'); done(); });
+    log('update', `instalando ${info.version} sozinho`);
+    installUpdate(info, () => {}).then(() => { log('update', `${info.version} instalada`); ui.set({updateReady: info.version}); done(); },
+      e => { log('update', 'falhou:', e); toast(e.message, 'bad'); done(); });
   }, done);
 }
 
@@ -586,7 +589,7 @@ function UpdateBanner({onOpen}) {
 function About({openNotes}) {
   const info = useStore(ui, s => s.update || null);
   const auto = useStore(config, c => c.autoUpdate !== false);
-  const autoInstall = useStore(config, c => c.autoInstall !== false);
+  const autoInstall = useStore(config, c => c.autoInstall === true);
   const checkedAt = useStore(config, c => c.updateCheckedAt || 0);
   const notify = useStore(config, c => c.updateNotify !== false);
   const lastError = useStore(config, c => c.updateError || '');
@@ -707,6 +710,7 @@ function Settings({openConnect, pickFolder, confirm, openLang, openPasswords}) {
         <View className="flex-1 gap-2">
             <Text className="font-heavy text-lead text-cloud">{t('Geral')}</Text>
             <LangRow onPress={openLang} />
+            <Row label={t('Pedir PIN no celular')} value={onOff(!!c.phoneAskPin)} onPress={flip('phoneAskPin')} />
             <Text className="font-heavy text-lead text-cloud mt-2">{t('Serviços de nuvem')}</Text>
             {PROVIDERS.map(p => (
               <Row key={p.id} label={p.linked() ? `${p.name}: ${t(accounts[p.id] || 'Conectado')}` : `${p.name}: não conectado`}
@@ -748,6 +752,7 @@ function Settings({openConnect, pickFolder, confirm, openLang, openPasswords}) {
 function PhoneSheet({onClose}) {
   const [info, setInfo] = useState(phoneInfo());
   useEffect(() => { const t = setInterval(() => setInfo(phoneInfo()), 1000); return () => clearInterval(t); }, []);
+  const askPin = useStore(config, c => !!c.phoneAskPin);
   const url = info.address && info.port ? `http://${info.address}:${info.port}` : '';
   return (
     <Sheet title={t('Usar pelo celular')} onClose={onClose} width={820}>
@@ -758,8 +763,9 @@ function PhoneSheet({onClose}) {
             <Text className="font-semi text-body text-mist">{t('Aponte a câmera do celular (mesmo Wi-Fi do PS5) ou abra:')}</Text>
             {/* Focável: a janela precisa de algo com o cursor para o ○ fechar. */}
             <View onPress={() => {}} className="self-start rounded-xl px-2 border-2 border-transparent focused:border-rim"><Text className="font-heavy text-lead text-cloud">{url}</Text></View>
-            <Text className="font-semi text-body text-mist">{t('PIN')}</Text>
-            <Text className="font-heavy text-hero text-sun">{info.pin}</Text>
+            {askPin ? <Text className="font-semi text-body text-mist">{t('PIN')}</Text> : null}
+            {askPin ? <Text className="font-heavy text-hero text-sun">{info.pin}</Text>
+              : <Text className="font-semi text-body text-mist">{t('Sem senha na rede local: abre direto. Para pedir PIN, veja Ajustes.')}</Text>}
             <Text className="font-semi text-cap text-mist">{t('Pelo celular dá para mandar links, ver a fila e baixar da nuvem.')}</Text>
           </View>
         </View>

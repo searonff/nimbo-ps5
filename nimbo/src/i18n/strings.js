@@ -531,7 +531,14 @@ export default {
 "O arquivo .pkg não existe mais.": "The .pkg file no longer exists.",
 "O app fechou durante a instalação. Confira na tela inicial ou tente de novo.": "The app closed during the install. Check the home screen or try again.",
 "Parei de acompanhar; o console pode terminar a instalação sozinho.": "Stopped tracking; the console may finish the install on its own.",
-"Nenhum .pkg no compactado: mantive todos os arquivos.": "No .pkg in the archive: kept all files."
+"Nenhum .pkg no compactado: mantive todos os arquivos.": "No .pkg in the archive: kept all files.",
+"Pedir PIN no celular": "Ask for PIN on phone",
+"Sem senha na rede local: abre direto. Para pedir PIN, veja Ajustes.": "No password on the local network: opens right away. To require a PIN, see Settings.",
+"O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).": "The file is not a PS4/PS5 package (it may be incomplete).",
+"O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "The .pkg must be in /data, /mnt/usb or /mnt/ext.",
+"Não consegui abrir o .pkg.": "Could not open the .pkg.",
+"O console recusou o pacote (PKG fake precisa do kstuff ativo).": "The console refused the package (fake PKGs need kstuff running).",
+"O instalador parou de responder. Confira em Downloads do PS5.": "The installer stopped responding. Check the PS5 Downloads."
 },
 "es": {
 "Painel": "Inicio",
@@ -1064,7 +1071,14 @@ export default {
 "O arquivo .pkg não existe mais.": "El archivo .pkg ya no existe.",
 "O app fechou durante a instalação. Confira na tela inicial ou tente de novo.": "La app se cerró durante la instalación. Revisa la pantalla de inicio o inténtalo de nuevo.",
 "Parei de acompanhar; o console pode terminar a instalação sozinho.": "Dejé de seguir; la consola puede terminar la instalación sola.",
-"Nenhum .pkg no compactado: mantive todos os arquivos.": "Ningún .pkg en el archivo: conservé todos los archivos."
+"Nenhum .pkg no compactado: mantive todos os arquivos.": "Ningún .pkg en el archivo: conservé todos los archivos.",
+"Pedir PIN no celular": "Pedir PIN en el móvil",
+"Sem senha na rede local: abre direto. Para pedir PIN, veja Ajustes.": "Sin contraseña en la red local: abre directo. Para pedir PIN, ve a Ajustes.",
+"O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).": "El archivo no es un paquete de PS4/PS5 (puede estar incompleto).",
+"O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "El .pkg debe estar en /data, /mnt/usb o /mnt/ext.",
+"Não consegui abrir o .pkg.": "No pude abrir el .pkg.",
+"O console recusou o pacote (PKG fake precisa do kstuff ativo).": "La consola rechazó el paquete (los PKG fake necesitan kstuff activo).",
+"O instalador parou de responder. Confira em Downloads do PS5.": "El instalador dejó de responder. Revisa Descargas de la PS5."
 },
 "fr": {
 "Painel": "Accueil",
@@ -1597,7 +1611,14 @@ export default {
 "O arquivo .pkg não existe mais.": "Le fichier .pkg n'existe plus.",
 "O app fechou durante a instalação. Confira na tela inicial ou tente de novo.": "L'app s'est fermée pendant l'installation. Vérifiez l'écran d'accueil ou réessayez.",
 "Parei de acompanhar; o console pode terminar a instalação sozinho.": "Suivi arrêté ; la console peut terminer l'installation seule.",
-"Nenhum .pkg no compactado: mantive todos os arquivos.": "Aucun .pkg dans l'archive : tous les fichiers sont conservés."
+"Nenhum .pkg no compactado: mantive todos os arquivos.": "Aucun .pkg dans l'archive : tous les fichiers sont conservés.",
+"Pedir PIN no celular": "Demander le PIN sur le téléphone",
+"Sem senha na rede local: abre direto. Para pedir PIN, veja Ajustes.": "Sans mot de passe sur le réseau local : ouverture directe. Pour exiger un PIN, voir Réglages.",
+"O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).": "Le fichier n'est pas un paquet PS4/PS5 (il est peut-être incomplet).",
+"O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "Le .pkg doit être dans /data, /mnt/usb ou /mnt/ext.",
+"Não consegui abrir o .pkg.": "Impossible d'ouvrir le .pkg.",
+"O console recusou o pacote (PKG fake precisa do kstuff ativo).": "La console a refusé le paquet (les PKG fake exigent kstuff actif).",
+"O instalador parou de responder. Confira em Downloads do PS5.": "L'installateur ne répond plus. Vérifiez les Téléchargements de la PS5."
 },
 "de": {
 "Painel": "Start",
@@ -2130,7 +2151,14 @@ export default {
 "O arquivo .pkg não existe mais.": "Die .pkg-Datei existiert nicht mehr.",
 "O app fechou durante a instalação. Confira na tela inicial ou tente de novo.": "Die App wurde während der Installation geschlossen. Prüfe den Startbildschirm oder versuche es erneut.",
 "Parei de acompanhar; o console pode terminar a instalação sozinho.": "Verfolgung beendet; die Konsole kann die Installation selbst abschließen.",
-"Nenhum .pkg no compactado: mantive todos os arquivos.": "Kein .pkg im Archiv: alle Dateien behalten."
+"Nenhum .pkg no compactado: mantive todos os arquivos.": "Kein .pkg im Archiv: alle Dateien behalten.",
+"Pedir PIN no celular": "PIN am Handy verlangen",
+"Sem senha na rede local: abre direto. Para pedir PIN, veja Ajustes.": "Kein Passwort im lokalen Netz: öffnet direkt. PIN verlangen: siehe Einstellungen.",
+"O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).": "Die Datei ist kein PS4/PS5-Paket (vielleicht unvollständig).",
+"O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "Die .pkg muss in /data, /mnt/usb oder /mnt/ext liegen.",
+"Não consegui abrir o .pkg.": "Die .pkg ließ sich nicht öffnen.",
+"O console recusou o pacote (PKG fake precisa do kstuff ativo).": "Die Konsole hat das Paket abgelehnt (Fake-PKGs brauchen aktives kstuff).",
+"O instalador parou de responder. Confira em Downloads do PS5.": "Der Installer antwortet nicht mehr. Schau in die Downloads der PS5."
 },
 "it": {
 "Painel": "Home",
@@ -2663,6 +2691,13 @@ export default {
 "O arquivo .pkg não existe mais.": "Il file .pkg non esiste più.",
 "O app fechou durante a instalação. Confira na tela inicial ou tente de novo.": "L'app si è chiusa durante l'installazione. Controlla la schermata iniziale o riprova.",
 "Parei de acompanhar; o console pode terminar a instalação sozinho.": "Smesso di seguire; la console può completare l'installazione da sola.",
-"Nenhum .pkg no compactado: mantive todos os arquivos.": "Nessun .pkg nell'archivio: tenuti tutti i file."
+"Nenhum .pkg no compactado: mantive todos os arquivos.": "Nessun .pkg nell'archivio: tenuti tutti i file.",
+"Pedir PIN no celular": "Chiedi PIN sul telefono",
+"Sem senha na rede local: abre direto. Para pedir PIN, veja Ajustes.": "Nessuna password sulla rete locale: si apre subito. Per chiedere il PIN, vedi Impostazioni.",
+"O arquivo não é um pacote de PS4/PS5 (pode estar incompleto).": "Il file non è un pacchetto PS4/PS5 (potrebbe essere incompleto).",
+"O .pkg precisa estar em /data, /mnt/usb ou /mnt/ext.": "Il .pkg deve trovarsi in /data, /mnt/usb o /mnt/ext.",
+"Não consegui abrir o .pkg.": "Impossibile aprire il .pkg.",
+"O console recusou o pacote (PKG fake precisa do kstuff ativo).": "La console ha rifiutato il pacchetto (i PKG fake richiedono kstuff attivo).",
+"O instalador parou de responder. Confira em Downloads do PS5.": "L'installer non risponde più. Controlla i Download della PS5."
 }
 };
